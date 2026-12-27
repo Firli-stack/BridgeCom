@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import buzzer as buzzer_module
 import camera
 import database
 import models
@@ -48,6 +49,8 @@ from camera import get_frame
 from gesture import LABEL_MAP, detect_hand, get_ai_metrics, reset_detection_state
 from schemas import (
     ActivityLogResponse,
+    BuzzerConfigResponse,
+    BuzzerConfigUpdate,
     GestureFrequencyItem,
     StatisticsResponse,
     SystemStatusResponse,
@@ -215,6 +218,9 @@ async def lifespan(app: FastAPI):
     database.ensure_schema_migrations()
     _device_db_id = _ensure_default_device()
 
+    # Konfirmasi singkat saat sistem siap digunakan (FR-07)
+    buzzer_module.buzzer.beep(reason="system_ready")
+
     ai_task = asyncio.create_task(ai_processor())
     app.state.ai_task = ai_task
 
@@ -231,6 +237,7 @@ async def lifespan(app: FastAPI):
             pass
 
     camera.release_camera()
+    buzzer_module.buzzer.cleanup()
     print("Backend stopped.")
 
 
@@ -339,6 +346,9 @@ async def ai_processor():
                 gloss = new_event["gloss"]
                 conf = float(new_event["confidence"])
 
+                # Picu umpan balik audio Active Buzzer GPIO 18 secara non-blocking (FR-07)
+                beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
+
                 # Simpan ke SQLite WAL secara non-blocking
                 asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
 
@@ -349,6 +359,7 @@ async def ai_processor():
                         "confidence": conf,
                         "seq": new_event["seq"],
                         "ts": new_event["ts"],
+                        "buzzer": beep_result,
                     }
                 )
             elif meta.get("low_confidence") and (now - last_low_conf_broadcast >= 2.5):
@@ -696,6 +707,7 @@ async def get_system_status(
     hw = await asyncio.to_thread(telemetry.get_hardware_telemetry)
     db_ok, journal_mode = await asyncio.to_thread(database.check_database_health)
     ai = get_ai_metrics()
+    buz = buzzer_module.buzzer.get_config()
 
     cam_open = camera.is_camera_open()
     uptime_seconds = int((datetime.now() - _start_time).total_seconds())
@@ -722,7 +734,41 @@ async def get_system_status(
         last_wake_latency_ms=None,
         active_clients=_active_video_clients,
         fps=ai["fps"],
+        buzzer_muted=buz["muted"],
+        buzzer_duration_ms=buz["duration_ms"],
+        buzzer_hardware_mode=buz["hardware_mode"],
     )
+
+
+# ==========================================================
+# ACTIVE BUZZER CONTROL (FR-07 / TC-BUZ-01..02)
+# ==========================================================
+
+
+@app.get("/api/buzzer/config", response_model=BuzzerConfigResponse)
+async def get_buzzer_config():
+    return buzzer_module.buzzer.get_config()
+
+
+@app.post("/api/buzzer/config", response_model=BuzzerConfigResponse)
+async def update_buzzer_config(payload: BuzzerConfigUpdate):
+    updated = buzzer_module.buzzer.update_config(
+        muted=payload.muted,
+        duration_ms=payload.duration_ms,
+    )
+    await result_manager.broadcast(
+        {
+            "type": "buzzer_config",
+            "config": updated,
+            "ts": time.time(),
+        }
+    )
+    return updated
+
+
+@app.post("/api/buzzer/test")
+async def test_buzzer():
+    return buzzer_module.buzzer.beep(reason="manual_test")
 
 
 # ==========================================================

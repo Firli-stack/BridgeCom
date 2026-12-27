@@ -66,6 +66,27 @@ class SystemStatusResponse(BaseModel):
     last_wake_latency_ms: Optional[float] = None
     active_clients: int = 0
     fps: float = 0.0
+    buzzer_muted: bool = False
+    buzzer_duration_ms: int = 150
+    buzzer_hardware_mode: str = "simulation"
+
+
+# =========================
+# BUZZER SCHEMAS (FR-07)
+# =========================
+
+class BuzzerConfigResponse(BaseModel):
+    muted: bool
+    duration_ms: int
+    gpio_pin: int
+    hardware_mode: str
+    is_beeping: bool = False
+    last_beep_ts: Optional[float] = None
+
+
+class BuzzerConfigUpdate(BaseModel):
+    muted: Optional[bool] = None
+    duration_ms: Optional[int] = Field(default=None, ge=50, le=1000)
 
 
 # =========================

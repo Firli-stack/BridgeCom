@@ -15,9 +15,9 @@ services:
       - CAMERA_ROTATE=${CAMERA_ROTATE:-0}
       - DEVICE_ID=bridgecom-rpi4-01
       - DEVICE_NAME=Raspberry Pi 4 Edge Gateway
-      - STANDBY_TIMEOUT_SECONDS=60
-      - BUZZER_GPIO_PIN=18
-      - BUZZER_DURATION_MS=150
+      - STANDBY_TIMEOUT_SECONDS=${STANDBY_TIMEOUT_SECONDS:-60}
+      - BUZZER_GPIO_PIN=${BUZZER_GPIO_PIN:-18}
+      - BUZZER_DURATION_MS=${BUZZER_DURATION_MS:-150}
     volumes:
       - ./Backend:/app # Live-Sync kode backend (Auto-Reload Python)
       - backend_data:/app/uploads

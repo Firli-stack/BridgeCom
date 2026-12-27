@@ -55,4 +55,10 @@ mp_models/*.task
 *.mp4
 *.avi
 *.mov
-*.npy
+*.npy
+
+# ── Local Agent Rules & Skills ──────────────────────────
+AGENTS.md
+GEMINI.md
+SKILL.md
+.agents/

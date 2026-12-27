@@ -422,61 +422,10 @@
         }
 
         @media (max-width: 768px) {
-          .bc-header { 
-            padding: 0 16px; 
-            height: 70px; 
-            gap: 12px;
-          }
-          .bc-logo-mark {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-          }
-          .bc-logo-mark img {
-            width: 38px !important;
-            height: 38px !important;
-          }
-          .bc-header-nav { 
-            gap: 8px; 
-          }
-          .bc-nav-btn { 
-            font-size: 13px; 
-            padding: 6px 10px; 
-          }
-          .bc-admin-btn { 
-            font-size: 13px; 
-            padding: 8px 14px; 
-            letter-spacing: 0;
-            white-space: nowrap;
-          }
-
-          .bc-hero { padding: 0 20px; gap: 24px; margin: 20px auto 36px; }
-          .bc-hero-top { flex-direction: column; text-align: center; gap: 20px; }
-          .bc-hero-logo-frame { width: 140px; height: 140px; border-radius: 28px; padding: 16px; }
-          .bc-hero-badge { margin: 0 auto 12px auto; font-size: 13px; }
-          .bc-hero-title { font-size: 28px; line-height: 38px; }
-
-          .bc-hero-bottom { padding: 24px 20px; border-radius: 24px; gap: 20px; }
-          .bc-hero-desc { font-size: 15px; line-height: 28px; }
-          .bc-hero-footer-row { flex-direction: column; align-items: stretch; gap: 20px; }
-          .bc-hero-features { justify-content: center; }
-          .bc-hero-feat-item { font-size: 13.5px; padding: 6px 14px; }
-          .bc-cta { width: 100%; justify-content: center; font-size: 18px; padding: 14px 28px; }
-
-          .bc-tech-wrap, .bc-team-wrap, .bc-vm-wrap, .bc-footer { padding-left: 20px; padding-right: 20px; }
-          .bc-tech-box { border-radius: 20px; padding: 30px 0 36px; }
-          .bc-marquee-card { width: 180px; height: 140px; border-radius: 18px; padding: 14px 10px; }
-          .bc-marquee-card img { max-height: 48px; max-width: 90px; }
-          .bc-tech-name { font-size: 14px; }
-
-          .bc-team-grid { grid-template-columns: 1fr; max-width: 360px; margin: 0 auto; }
-          .bc-vm-grid, .bc-footer-grid { grid-template-columns: 1fr; gap: 28px; }
-        }
-
-        @media (max-width: 480px) {
           .bc-header {
-            padding: 0 12px;
-            height: 64px;
+            padding: 0 14px;
+            height: 60px;
+            gap: 10px;
           }
           .bc-logo-mark {
             width: 38px;
@@ -487,18 +436,61 @@
             width: 32px !important;
             height: 32px !important;
           }
+          .bc-header-nav {
+            gap: 6px;
+          }
           .bc-nav-btn {
-            font-size: 12px;
-            padding: 5px 8px;
+            font-size: 12.5px;
+            padding: 6px 10px;
           }
           .bc-admin-btn {
             font-size: 12px;
-            padding: 6px 12px;
+            padding: 7px 12px;
+            letter-spacing: 0;
+            white-space: nowrap;
             border-radius: 18px;
           }
-          .bc-hero-title { font-size: 24px; line-height: 34px; }
-          .bc-hero-features { flex-direction: column; width: 100%; }
-          .bc-hero-feat-item { justify-content: center; width: 100%; }
+
+          .bc-hero { padding: 0 16px; gap: 16px; margin: 16px auto 28px; }
+          .bc-hero-top { flex-direction: column; text-align: center; gap: 12px; }
+          .bc-hero-logo-frame { width: 104px; height: 104px; border-radius: 22px; padding: 12px; border-width: 3px; box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.7), 0 10px 24px rgba(0, 93, 255, 0.22); }
+          .bc-hero-badge { margin: 0 auto 8px auto; font-size: 12px; padding: 5px 12px; }
+          .bc-hero-title { font-size: 23px; line-height: 31px; }
+
+          .bc-hero-bottom { padding: 18px 16px; border-radius: 20px; gap: 16px; }
+          .bc-hero-desc { font-size: 13.5px; line-height: 23px; }
+          .bc-hero-footer-row { flex-direction: column; align-items: stretch; gap: 14px; }
+          .bc-hero-features { justify-content: center; gap: 8px; flex-direction: row; flex-wrap: wrap; }
+          .bc-hero-feat-item { font-size: 11.5px; padding: 5px 10px; gap: 5px; }
+          .bc-cta { width: 100%; justify-content: center; font-size: 16px; padding: 12px 24px; }
+
+          .bc-tech-wrap, .bc-team-wrap, .bc-vm-wrap, .bc-footer { padding-left: 16px; padding-right: 16px; }
+          .bc-tech-wrap, .bc-team-wrap { padding-bottom: 36px; }
+          .bc-tech-box { border-radius: 18px; padding: 20px 0 24px; }
+          .bc-tech-box h2, .bc-team-wrap h2 { font-size: 22px !important; margin-bottom: 16px !important; }
+          .bc-marquee-card { width: 140px; height: 104px; border-radius: 14px; padding: 10px 8px; gap: 6px; }
+          .bc-marquee-card img { max-height: 38px; max-width: 76px; }
+          .bc-tech-name { font-size: 12px; }
+          .bc-tech-box::before, .bc-tech-box::after { width: 48px; }
+
+          .bc-team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 100%; margin: 0 auto; }
+          .bc-team-card { padding: 16px 10px; border-radius: 16px; }
+          .bc-avatar { width: 104px; height: 104px; border-radius: 16px; margin-bottom: 10px; }
+          .bc-team-card > span:first-of-type { font-size: 14px !important; line-height: 1.3; }
+          .bc-social-btn { width: 32px; height: 32px; }
+
+          .bc-vm-wrap { padding-top: 32px; padding-bottom: 32px; }
+          .bc-vm-grid { grid-template-columns: 1fr; gap: 18px; }
+          .bc-vm-grid h2 { font-size: 22px !important; margin-bottom: 6px !important; }
+          .bc-vm-grid p { font-size: 17px !important; line-height: 26px !important; }
+
+          .bc-footer { padding-top: 32px; padding-bottom: 20px; }
+          .bc-footer-grid { grid-template-columns: 1fr; gap: 22px; margin-bottom: 20px; }
+        }
+
+        @media (max-width: 480px) {
+          .bc-hero-title { font-size: 21px; line-height: 29px; }
+          .bc-avatar { width: 88px; height: 88px; }
         }
 
 

@@ -68,6 +68,7 @@ class SystemStatusResponse(BaseModel):
     fps: float = 0.0
     buzzer_muted: bool = False
     buzzer_duration_ms: int = 150
+    buzzer_locked: bool = False
     buzzer_hardware_mode: str = "simulation"
 
 
@@ -78,15 +79,21 @@ class SystemStatusResponse(BaseModel):
 class BuzzerConfigResponse(BaseModel):
     muted: bool
     duration_ms: int
+    locked_by_admin: bool = False
     gpio_pin: int
     hardware_mode: str
     is_beeping: bool = False
     last_beep_ts: Optional[float] = None
 
 
+class BuzzerMuteUpdate(BaseModel):
+    muted: bool
+
+
 class BuzzerConfigUpdate(BaseModel):
     muted: Optional[bool] = None
     duration_ms: Optional[int] = Field(default=None, ge=50, le=1000)
+    locked_by_admin: Optional[bool] = None
 
 
 # =========================

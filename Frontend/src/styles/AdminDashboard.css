@@ -1049,3 +1049,86 @@
         }
 
 
+
+.admin-profile-wrapper {
+  position: relative;
+}
+
+button.admin-profile {
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+button.admin-profile:hover {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(0, 93, 255, 0.16);
+}
+
+.admin-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 200px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 48, 135, 0.14);
+  border-radius: 14px;
+  box-shadow: 0 12px 30px rgba(0, 48, 135, 0.18);
+  padding: 6px;
+  z-index: 60;
+}
+
+.admin-dropdown-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: #003087;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.admin-dropdown-item:hover {
+  background: rgba(0, 93, 255, 0.08);
+}
+
+.admin-dropdown-item.danger {
+  color: #dc2626;
+}
+
+.admin-dropdown-item.danger:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.admin-dropdown-divider {
+  height: 1px;
+  background: rgba(0, 48, 135, 0.1);
+  margin: 4px 8px;
+}
+
+.form-feedback {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.form-feedback.error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+}
+
+.form-feedback.success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}

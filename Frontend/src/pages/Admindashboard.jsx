@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   AlertIcon,
   CameraIcon,
@@ -87,6 +87,15 @@ export function Admindashboard({ onLogout }) {
   const [showClearLogModal, setShowClearLogModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const profileMenuRef = useRef(null);
 
   const [showGestureModal, setShowGestureModal] = useState(false);
   const [editingGesture, setEditingGesture] = useState(null);
@@ -180,6 +189,90 @@ export function Admindashboard({ onLogout }) {
 
     return () => clearInterval(interval);
   }, [fetchGestures, fetchLogs, fetchStats, fetchSystemStatus]);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
+        setShowProfileMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const openPasswordModal = () => {
+    setShowProfileMenu(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+    setPasswordSuccess("");
+    setShowPasswordModal(true);
+  };
+
+  const closePasswordModal = () => {
+    setShowPasswordModal(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+    setPasswordSuccess("");
+  };
+
+  const handleChangePassword = async () => {
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPasswordError("Semua kolom password wajib diisi.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordError("Password baru minimal 6 karakter.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Konfirmasi password baru tidak cocok.");
+      return;
+    }
+
+    try {
+      setPasswordLoading(true);
+      const res = await fetch(`${API_URL}/api/auth/change-password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getToken()}`,
+        },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          onLogout();
+          return;
+        }
+        setPasswordError(data.detail || "Gagal mengubah password.");
+        return;
+      }
+
+      setPasswordSuccess("Password berhasil diperbarui.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setTimeout(() => {
+        closePasswordModal();
+      }, 1200);
+    } catch (error) {
+      console.error("Error change password:", error);
+      setPasswordError("Terjadi kesalahan koneksi ke server.");
+    } finally {
+      setPasswordLoading(false);
+    }
+  };
 
   const handleUpdateBuzzer = async (patch) => {
     setBuzzerSaving(true);
@@ -823,14 +916,6 @@ export function Admindashboard({ onLogout }) {
               <HandIcon />
               <span className="menu-text">Daftar Gesture</span>
             </button>
-
-            <button
-              className="menu-button logout-menu"
-              onClick={() => setShowLogoutModal(true)}
-            >
-              <LogoutIcon />
-              <span className="menu-text">Logout</span>
-            </button>
           </nav>
         </aside>
 
@@ -843,11 +928,48 @@ export function Admindashboard({ onLogout }) {
               <MenuIcon />
             </button>
 
-            <div className="admin-profile">
-              <div className="admin-avatar">
-                <UserIcon />
-              </div>
-              <span>Admin</span>
+            <div className="admin-profile-wrapper" ref={profileMenuRef}>
+              <button
+                type="button"
+                className="admin-profile"
+                onClick={() => setShowProfileMenu((prev) => !prev)}
+                aria-expanded={showProfileMenu}
+                aria-haspopup="menu"
+              >
+                <div className="admin-avatar">
+                  <UserIcon />
+                </div>
+                <span>Admin</span>
+              </button>
+
+              {showProfileMenu && (
+                <div className="admin-dropdown" role="menu">
+                  <button
+                    type="button"
+                    className="admin-dropdown-item"
+                    role="menuitem"
+                    onClick={openPasswordModal}
+                  >
+                    <LockIcon size={15} />
+                    <span>Ganti Password</span>
+                  </button>
+
+                  <div className="admin-dropdown-divider" />
+
+                  <button
+                    type="button"
+                    className="admin-dropdown-item danger"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      setShowLogoutModal(true);
+                    }}
+                  >
+                    <LogoutIcon size={15} />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              )}
             </div>
           </header>
 
@@ -882,6 +1004,82 @@ export function Admindashboard({ onLogout }) {
                 onClick={handleConfirmClearLogs}
               >
                 Ya, Hapus Semua
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPasswordModal && (
+        <div
+          className="modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePasswordModal();
+          }}
+        >
+          <div className="gesture-modal">
+            <div className="modal-header">
+              <h2>Ganti Password Admin</h2>
+              <button className="close-modal" onClick={closePasswordModal}>
+                ×
+              </button>
+            </div>
+
+            {passwordError && (
+              <div className="form-feedback error">{passwordError}</div>
+            )}
+            {passwordSuccess && (
+              <div className="form-feedback success">{passwordSuccess}</div>
+            )}
+
+            <div className="form-group">
+              <label>Password Saat Ini</label>
+              <input
+                type="password"
+                placeholder="Masukkan password saat ini"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                disabled={passwordLoading}
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Password Baru</label>
+              <input
+                type="password"
+                placeholder="Minimal 6 karakter"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                disabled={passwordLoading}
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Konfirmasi Password Baru</label>
+              <input
+                type="password"
+                placeholder="Ulangi password baru"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleChangePassword()}
+                disabled={passwordLoading}
+              />
+            </div>
+
+            <div className="modal-actions">
+              <button
+                className="cancel-button"
+                onClick={closePasswordModal}
+                disabled={passwordLoading}
+              >
+                Batal
+              </button>
+              <button
+                className="save-button"
+                onClick={handleChangePassword}
+                disabled={passwordLoading}
+              >
+                {passwordLoading ? "Menyimpan..." : "Simpan Password"}
               </button>
             </div>
           </div>

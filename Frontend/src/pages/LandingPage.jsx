@@ -178,12 +178,12 @@ const technologiesRow2 = [
     link: "https://fastapi.tiangolo.com/",
   },
   {
-    name: "MQTT IoT Protocol",
+    name: "SQLite WAL",
     bg: "#fff",
-    textColor: "#660066",
+    textColor: "#003B57",
     border: "1px solid #ddd",
-    logo: "https://upload.wikimedia.org/wikipedia/commons/e/e0/Mqtt-hor.svg",
-    link: "https://mqtt.org/",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/3/38/SQLite370.svg",
+    link: "https://www.sqlite.org/wal.html",
   },
   {
     name: "React JS",

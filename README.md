@@ -1,501 +1,133 @@
-# 🤟 BridgeCom
+# BridgeCom
 
-### Bridge Communication System Using IoT and Artificial Intelligence
+**Rancang Bangun Sistem Alat Penerjemah Bahasa Isyarat Berbasis IoT Untuk Mendukung Pembelajaran Inklusif**
 
-BridgeCom adalah sistem penerjemah Bahasa Isyarat Indonesia (BISINDO) berbasis **Internet of Things (IoT)** dan **Artificial Intelligence (AI)** yang dirancang untuk membantu komunikasi antara penyandang Tuli dan masyarakat umum.
-
-Sistem menggunakan **Raspberry Pi**, **kamera**, dan **monitor** untuk menangkap gerakan tangan pengguna secara real-time, mengenali gesture menggunakan model AI berbasis **TensorFlow Lite**, kemudian menampilkan hasil terjemahan secara langsung melalui antarmuka web.
+BridgeCom adalah sistem penerjemah Bahasa Isyarat Indonesia (BISINDO) mandiri (*offline-first*) berbasis **Edge AI** dan **Internet of Things (IoT)** yang dirancang untuk berjalan pada **Raspberry Pi 4**. Sistem menangkap gestur tangan melalui kamera USB, mengekstraksi titik landmark menggunakan MediaPipe, mengklasifikasikan kosakata BISINDO dengan TensorFlow Lite, menyiarkan hasil terjemahan secara *real-time* melalui WebSocket, serta memberikan umpan balik audio lokal melalui *Active Buzzer* (GPIO 18).
 
 ---
 
-# 🎯 Project Objectives
+## Fitur Utama
 
-* Membantu komunikasi penyandang Tuli menggunakan teknologi AI.
-* Mengimplementasikan Computer Vision pada perangkat IoT.
-* Menyediakan sistem penerjemah BISINDO secara real-time.
-* Mengoptimalkan model AI agar dapat berjalan pada Raspberry Pi.
-* Menjadi media pembelajaran penerapan Embedded AI dan IoT.
-
----
-
-# ✨ Features
-
-* 🎥 Real-Time Gesture Detection
-* 🤖 BISINDO Recognition menggunakan AI
-* 📺 Live Translation Display
-* 📊 Admin Dashboard
-* 📝 Activity Logging
-* 📈 System Statistics
-* 📤 Export Activity Logs (CSV)
-* 🔐 JWT Authentication
-* 🌐 WebSocket Real-Time Communication
-* 🍓 Raspberry Pi Deployment Support
+- **Penerjemahan BISINDO Real-Time (WebSocket):** Aliran video dan hasil teks terjemahan disiarkan serentak ke seluruh perangkat klien (laptop dosen dan ponsel mahasiswa) dalam jaringan lokal dengan latensi rendah dan mekanisme *auto-reconnect*.
+- **Software-Based Smart Standby:** Menangguhkan inferensi AI secara otomatis apabila tidak ada tangan terdeteksi selama 60 detik (*idle timeout*) dan beralih ke *low-rate polling* dengan *wake latency* di bawah 1 detik untuk menekan suhu CPU Raspberry Pi 4.
+- **Active Buzzer (GPIO 18 / Pin 12):** Umpan balik audio pendek non-blocking saat kata isyarat valid dikenali, dilengkapi kontrol *mute/unmute*, pengaturan durasi bunyi (50–1000 ms), proteksi anti-tumpuk, *Admin Lock*, serta indikator visual non-audio pada layar.
+- **Telemetri Perangkat Keras Riil:** Pemantauan langsung suhu CPU, beban CPU, utilisasi RAM, status kamera USB, status model AI, status Smart Standby, dan *uptime* pada Dashboard Admin.
+- **Basis Data SQLite Mode WAL:** Skema 4 entitas (`users`, `devices`, `gestures`, `activity_logs`) dengan konfigurasi *Write-Ahead Logging* untuk mencegah *database lock* pada penulisan konkuren, lengkap dengan ekspor CSV dan visualisasi frekuensi kata.
+- **Panduan Katalog Gestur BISINDO:** Katalog kosakata beserta video contoh peragaan yang dikelola Admin dan dapat diakses langsung oleh pengguna tanpa login.
 
 ---
 
-# 🛠 Technologies Used
-
-## Hardware
-
-* Raspberry Pi 4 Model B
-* USB Camera / Raspberry Pi Camera Module
-* Monitor Display
-* MicroSD Card
-* Power Supply
-
-## Software
-
-### Backend
-
-* FastAPI
-* Uvicorn
-* SQLAlchemy
-* SQLite
-* JWT Authentication
-
-### Frontend
-
-* React.js
-* Vite
-* Tailwind CSS
-
-### Artificial Intelligence
-
-* TensorFlow Lite
-* MediaPipe
-* OpenCV
-* NumPy
-
----
-
-# 🏗 System Architecture
+## Arsitektur & Struktur Proyek
 
 ```text
-┌─────────────────┐
-│     Camera      │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────────────┐
-│      Raspberry Pi       │
-│                         │
-│  MediaPipe Hands        │
-│  TensorFlow Lite Model  │
-│  FastAPI Backend        │
-└──────────┬──────────────┘
-           │
-           ▼
-┌─────────────────────────┐
-│     React Frontend      │
-└──────────┬──────────────┘
-           │
-           ▼
-┌─────────────────────────┐
-│        Monitor          │
-└─────────────────────────┘
-```
-
----
-
-# 📋 Requirements
-
-## Hardware Requirements
-
-* Raspberry Pi 4 (Recommended)
-* Camera Module / USB Webcam
-* Monitor
-* Keyboard & Mouse
-* MicroSD Card 32GB+
-
-## Software Requirements
-
-* Python 3.10+
-* Node.js 18+
-* npm 9+
-* Git
-
----
-
-# 🚀 Installation
-
-## 1. Clone Repository
-
-```bash
-git clone https://github.com/username/bridgecom.git
-cd finalbridge
-```
-
----
-
-## 2. Setup Backend
-
-```bash
-cd Backend
-
-python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# Linux / Raspberry Pi
-source venv/bin/activate
-
-pip install -r requirements.txt
-
-python create_admin.py
-```
-
-### Expected Output
-
-```text
-Admin user berhasil dibuat!
-Username : admin
-Password : admin123
-```
-
----
-
-## 3. Setup Frontend
-
-Buka terminal baru:
-
-```bash
-cd Frontend
-
-npm install
-```
-
----
-
-# 🍓 Deployment on Raspberry Pi
-
-## Update System
-
-```bash
-sudo apt update
-sudo apt upgrade -y
-```
-
-## Install Python
-
-```bash
-sudo apt install python3 python3-pip python3-venv -y
-```
-
-## Install NodeJS
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install nodejs -y
-```
-
-## Jalankan Backend
-
-```bash
-cd Backend
-
-source venv/bin/activate
-
-uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-## Jalankan Frontend
-
-```bash
-cd Frontend
-
-npm run dev -- --host
-```
-
----
-
-# ▶️ Running the Application
-
-## Start Backend
-
-```bash
-uvicorn app:app --reload
-```
-
-### Expected Output
-
-```text
-INFO: Uvicorn running on http://127.0.0.1:8000
-INFO: Application startup complete
-```
-
----
-
-## Start Frontend
-
-```bash
-npm run dev
-```
-
-### Expected Output
-
-```text
-VITE ready
-
-Local:
-http://localhost:5173
-```
-
----
-
-# 🌐 Access Application
-
-Frontend:
-
-```text
-http://localhost:5173
-```
-
-Backend API:
-
-```text
-http://localhost:8000
-```
-
-Swagger Documentation:
-
-```text
-http://localhost:8000/docs
-```
-
----
-
-# 🔐 Admin Login
-
-## Default Credentials
-
-```text
-Username : admin
-Password : admin123
-```
-
-> ⚠️ IMPORTANT: Segera ganti password default setelah login pertama.
-
----
-
-# 📁 Project Structure
-
-```text
-finalbridge/
-│
+BridgeCom/
 ├── Backend/
-│   ├── app.py
-│   ├── auth.py
-│   ├── database.py
-│   ├── models.py
-│   ├── schemas.py
-│   ├── create_admin.py
-│   ├── bridgecom.db
+│   ├── routers/
+│   │   ├── admin.py          # Log aktivitas, statistik, telemetri riil, ekspor CSV
+│   │   ├── auth.py           # Login Admin (JWT)
+│   │   ├── buzzer.py         # Kontrol Active Buzzer GPIO 18 (User & Admin)
+│   │   └── gestures.py       # Katalog panduan publik & CRUD Gestur Admin
+│   ├── app.py                # Entrypoint FastAPI, AI processor, WebSocket /ws/video & /ws/result
+│   ├── auth.py               # JWT & hashing bcrypt
+│   ├── buzzer.py             # Driver GPIO 18 (gpiozero / RPi.GPIO) + fallback simulasi dev
+│   ├── camera.py             # Latest-frame grabber thread, V4L2 MJPG, rotasi opsional
+│   ├── database.py           # Konfigurasi SQLite WAL & migrasi skema otomatis
+│   ├── gesture.py            # Ekstraksi MediaPipe (320x240) & inferensi TFLite
+│   ├── models.py             # Model ORM SQLAlchemy (4 tabel ERD)
+│   ├── schemas.py            # Validasi skema Pydantic
+│   ├── state.py              # State runtime bersama & WebSocket Connection Manager
+│   ├── telemetry.py          # Pembacaan suhu CPU, beban CPU, dan RAM (psutil / sysfs)
+│   ├── create_admin.py       # Inisialisasi akun admin pertama & device default
+│   ├── change_pass.py        # Utilitas ganti password via CLI
 │   ├── requirements.txt
-│   └── ...
-│
+│   └── Dockerfile
 ├── Frontend/
 │   ├── src/
-│   ├── public/
-│   ├── package.json
-│   └── vite.config.js
-│
-├── Model/
-│   ├── bisindo_gesture_siformer.tflite
-│   └── bisindo_labels.json
-│
-├── README.md
-│
-└── Documentation/
+│   │   ├── components/       # Icons.jsx, GestureGuideModal.jsx, ProtectedRoute.jsx, KioskLayout.jsx
+│   │   ├── pages/            # LandingPage, AboutPage, TranslationPage, LoginAdmin, Admindashboard
+│   │   ├── styles/           # Stylesheet terpisah per halaman
+│   │   └── App.jsx
+│   ├── eslint.config.js
+│   ├── vite.config.js
+│   ├── nginx.conf
+│   ├── Dockerfile
+│   └── Dockerfile.dev
+├── .env.example
+├── docker-compose.yml
+└── README.md
 ```
 
 ---
 
-# 🔌 API Endpoints
+## Kebutuhan Perangkat
 
-## Public Endpoints
+### Perangkat Keras (Deployment)
+- Raspberry Pi 4 Model B (RAM 4 GB) + sistem pendingin aktif (heatsink & kipas 5V)
+- Kamera USB HD Webcam 720p (port USB 3.0)
+- Modul *Active Buzzer* terhubung ke **GPIO 18 (Pin 12)** dan **GND (Pin 6)**
+- Adaptor daya USB-C 5V 3.0A
 
-| Method | Endpoint               | Description        |
-| ------ | ---------------------- | ------------------ |
-| GET    | /                      | API Status         |
-| POST   | /api/auth/login        | Login Admin        |
-| GET    | /api/gesture/available | Available Gestures |
-
----
-
-## WebSocket Endpoints
-
-| Endpoint   | Description              |
-| ---------- | ------------------------ |
-| /ws/video  | Real-Time Video Stream   |
-| /ws/result | Gesture Detection Result |
+### Perangkat Lunak
+- Docker & Docker Compose (untuk pengembangan / deployment terkontainerisasi), atau
+- Python 3.11+ dan Node.js 20+ (untuk deployment langsung pada Raspberry Pi OS)
 
 ---
 
-## Admin Endpoints
+## Konfigurasi & Menjalankan Sistem (Docker)
 
-| Method | Endpoint                      |
-| ------ | ----------------------------- |
-| GET    | /api/admin/activity-logs      |
-| DELETE | /api/admin/activity-logs/{id} |
-| DELETE | /api/admin/activity-logs      |
-| GET    | /api/admin/statistics         |
-| GET    | /api/admin/system-status      |
-| GET    | /api/admin/export             |
+1. Salin template konfigurasi lingkungan:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Sesuaikan variabel di `.env` bila diperlukan (`CAMERA_SOURCE`, `CAMERA_ROTATE`, `STANDBY_TIMEOUT_SECONDS`, `BUZZER_GPIO_PIN`, `BUZZER_DURATION_MS`, `JWT_SECRET_KEY`).
+3. Build dan jalankan container:
+   ```powershell
+   docker compose up --build -d
+   ```
+4. Buat akun admin pertama (default: `admin` / `admin123`):
+   ```powershell
+   docker compose exec backend python create_admin.py
+   ```
+5. Akses aplikasi melalui peramban:
+   - Frontend: `http://localhost:5173` (atau `http://localhost`)
+   - Backend API & Swagger Docs: `http://localhost:8000/docs`
 
----
-
-# 🧠 AI Model
-
-BridgeCom menggunakan model klasifikasi gesture BISINDO yang telah dilatih menggunakan dataset gesture tangan dan diekspor ke format TensorFlow Lite.
-
-### Model Specifications
-
-| Item               | Value                 |
-| ------------------ | --------------------- |
-| Framework          | TensorFlow Lite       |
-| Input              | Hand Landmark         |
-| Landmark Detection | MediaPipe Hands       |
-| Inference Device   | Raspberry Pi          |
-| Output             | BISINDO Gesture Class |
+> Segera ganti password default menggunakan `docker compose exec backend python change_pass.py admin <password_baru>`.
 
 ---
 
-# 🐛 Troubleshooting
+## Daftar Endpoint Utama
 
-## ModuleNotFoundError
+### Publik & Real-Time
+| Method / Protokol | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/` | Status kesehatan API |
+| `POST` | `/api/auth/login` | Autentikasi Admin (JWT Bearer) |
+| `GET` | `/api/gestures` | Katalog panduan gestur BISINDO + video contoh |
+| `GET` | `/api/gesture/available` | Daftar label kosakata aktif dari model AI |
+| `GET` | `/api/buzzer/config` | Status konfigurasi Active Buzzer |
+| `POST` | `/api/buzzer/mute` | Toggle mute/unmute cepat oleh pengguna (jika tidak dikunci Admin) |
+| `WS` | `/ws/video` | Aliran pratinjau video MJPEG (binary) |
+| `WS` | `/ws/result` | Siaran hasil terjemahan, status tangan, Smart Standby, dan peringatan |
 
-Pastikan file berikut tersedia:
-
-```text
-database.py
-models.py
-schemas.py
-auth.py
-```
-
----
-
-## WebSocket Error
-
-```bash
-pip install "uvicorn[standard]"
-```
-
----
-
-## bcrypt Error
-
-```bash
-pip install bcrypt==4.0.1
-```
+### Administrator (Memerlukan Header `Authorization: Bearer <token>`)
+| Method | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` | `/api/admin/system-status` | Telemetri perangkat keras riil (suhu CPU, RAM, FPS, WAL, Smart Standby) |
+| `GET` | `/api/admin/statistics` | Total gestur, uptime, kata unik, dan frekuensi kata teratas |
+| `GET` | `/api/admin/activity-logs` | Daftar riwayat deteksi gestur |
+| `DELETE` | `/api/admin/activity-logs/{id}` | Hapus satu entri log |
+| `DELETE` | `/api/admin/activity-logs` | Kosongkan seluruh log aktivitas |
+| `GET` | `/api/admin/export` | Ekspor riwayat log ke format CSV |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/gestures` | Manajemen katalog kosakata dan video panduan BISINDO |
+| `POST` | `/api/admin/buzzer/config` | Pengaturan mute, durasi bunyi (50–1000 ms), dan *Admin Lock* |
+| `POST` | `/api/admin/buzzer/test` | Tes bunyi *Active Buzzer* fisik |
 
 ---
 
-## Camera Not Detected
+## Tim Pengembang
 
-* Tutup aplikasi lain yang menggunakan kamera.
-* Restart Raspberry Pi.
-* Pastikan kamera terdeteksi:
+- **Firli Hanifurahman** (3312401029) — Modul Efisiensi Komputasi Edge, Video Pipeline, WebSocket, Active Buzzer, Telemetri & Dashboard Admin.
+- **Marsel Vicentius Paltakma Naibaho** (3312401005) — Modul Klasifikasi Bahasa Isyarat BISINDO & Optimasi Inferensi AI.
 
-```bash
-ls /dev/video*
-```
-
----
-
-## SQLite Database Locked
-
-Restart backend atau hapus database:
-
-```bash
-rm bridgecom.db
-python create_admin.py
-```
-
----
-
-# 🔒 Security
-
-## Ganti JWT Secret Key
-
-Pada file:
-
-```python
-auth.py
-```
-
-Cari:
-
-```python
-SECRET_KEY = "your_secret_key"
-```
-
-Ganti dengan string acak minimal 32 karakter.
-
----
-
-# ✅ Best Practices
-
-* Ganti password default admin.
-* Jangan commit file database ke GitHub.
-* Gunakan HTTPS saat deployment.
-* Backup database secara berkala.
-* Ganti JWT Secret Key sebelum produksi.
-
----
-
-# 🤝 Contributing
-
-1. Fork repository
-2. Create feature branch
-
-```bash
-git checkout -b feature/AmazingFeature
-```
-
-3. Commit changes
-
-```bash
-git commit -m "Add AmazingFeature"
-```
-
-4. Push branch
-
-```bash
-git push origin feature/AmazingFeature
-```
-
-5. Open Pull Request
-
----
-
-# 👥 Team Members
-
-| Name                              | Role                     |
-| --------------------------------- | ------------------------ |
-| Firli Hanifurahman                | Backend & IoT  Developer |
-| Marsel Vicentius Paltakma Naibaho | FrontEnd & IoT Developer |
-
----
-
-# 📄 License
-
-Project ini dikembangkan untuk keperluan akademik, penelitian, dan pengembangan teknologi aksesibilitas berbasis AI dan IoT.
-
----
-
-# 🙏 Acknowledgements
-
-* MediaPipe
-* TensorFlow Lite
-* FastAPI
-* React
-* Raspberry Pi Foundation
-* OpenCV
-* SQLite
-
----
-
-**BridgeCom**
-*Bridging Communication Through Artificial Intelligence and IoT* 🤟
+Program Studi Teknik Informatika, Politeknik Negeri Batam.

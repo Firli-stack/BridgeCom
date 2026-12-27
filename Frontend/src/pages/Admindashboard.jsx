@@ -116,6 +116,7 @@ export function Admindashboard({ onLogout }) {
     fps: 0,
     buzzer_muted: false,
     buzzer_duration_ms: 150,
+    buzzer_locked: false,
     buzzer_hardware_mode: "simulation",
   });
   const [telemetryError, setTelemetryError] = useState(false);
@@ -216,9 +217,12 @@ export function Admindashboard({ onLogout }) {
   const handleUpdateBuzzer = async (patch) => {
     setBuzzerSaving(true);
     try {
-      const res = await fetch(`${API_URL}/api/buzzer/config`, {
+      const res = await fetch(`${API_URL}/api/admin/buzzer/config`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getToken()}`,
+        },
         body: JSON.stringify(patch),
       });
       if (res.ok) {
@@ -227,8 +231,11 @@ export function Admindashboard({ onLogout }) {
           ...prev,
           buzzer_muted: updated.muted,
           buzzer_duration_ms: updated.duration_ms,
+          buzzer_locked: updated.locked_by_admin,
           buzzer_hardware_mode: updated.hardware_mode,
         }));
+      } else if (res.status === 401 || res.status === 403) {
+        onLogout();
       }
     } catch (error) {
       console.error("Gagal update buzzer:", error);
@@ -239,7 +246,15 @@ export function Admindashboard({ onLogout }) {
 
   const handleTestBuzzer = async () => {
     try {
-      await fetch(`${API_URL}/api/buzzer/test`, { method: "POST" });
+      const res = await fetch(`${API_URL}/api/admin/buzzer/test`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${getToken()}`,
+        },
+      });
+      if (res.status === 401 || res.status === 403) {
+        onLogout();
+      }
     } catch (error) {
       console.error("Gagal tes buzzer:", error);
     }
@@ -736,6 +751,17 @@ export function Admindashboard({ onLogout }) {
                 Tes
               </button>
             </div>
+
+            <button
+              type="button"
+              disabled={buzzerSaving}
+              className={systemStatus.buzzer_locked ? "buzzer-lock-btn locked" : "buzzer-lock-btn"}
+              onClick={() => handleUpdateBuzzer({ locked_by_admin: !systemStatus.buzzer_locked })}
+            >
+              {systemStatus.buzzer_locked
+                ? "🔒 Kontrol User Dikunci (Klik untuk Buka)"
+                : "🔓 Izinkan User Mute/Unmute (Klik untuk Kunci)"}
+            </button>
           </div>
         </div>
       </div>
@@ -1464,6 +1490,27 @@ export function Admindashboard({ onLogout }) {
           font-size: 12px;
           font-weight: 600;
           cursor: pointer;
+        }
+
+        .buzzer-lock-btn {
+          margin-top: 10px;
+          width: 100%;
+          border: 1px solid rgba(0, 93, 255, 0.25);
+          border-radius: 10px;
+          padding: 8px 12px;
+          background: rgba(255, 255, 255, 0.9);
+          color: #003087;
+          font-family: inherit;
+          font-size: 11.5px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+
+        .buzzer-lock-btn.locked {
+          background: rgba(245, 158, 11, 0.2);
+          border-color: rgba(217, 119, 6, 0.45);
+          color: #92400e;
         }
 
         .chart-card {

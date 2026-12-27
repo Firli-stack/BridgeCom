@@ -3,8 +3,9 @@ camera.py — Manajemen kamera OpenCV berlatensi rendah (Latest-Frame Grabber Th
 Dioptimalkan untuk Raspberry Pi 4 (USB V4L2 MJPG) & IP Webcam / RTSP:
 - Background grabber thread terus menguras buffer OpenCV sehingga get_frame() selalu
   mendapatkan 1 frame paling segar tanpa delay antrean.
-- Mendukung CAMERA_ROTATE (0, 90, 180, 270) dan pembatasan dimensi tampilan agar
-  encoding JPEG & streaming WebSocket tetap ringan dan mulus.
+- Pembukaan VideoCapture dilakukan DI LUAR lock + timeout 4 detik agar tidak pernah
+  memblokir event loop FastAPI (anti-hang / anti-deadlock).
+- Mendukung CAMERA_ROTATE (0, 90, 180, 270) dan pembatasan dimensi tampilan.
 """
 import os
 import platform
@@ -17,7 +18,10 @@ import numpy as np
 
 _cap = None
 _cap_lock = threading.Lock()
+_init_lock = threading.Lock()
 _frame_lock = threading.Lock()
+
+_camera_open_flag: bool = False
 _latest_frame: Optional[np.ndarray] = None
 _last_frame_ts: float = 0.0
 _last_failed_time: float = 0.0
@@ -72,13 +76,14 @@ def _postprocess_frame(frame: np.ndarray) -> np.ndarray:
 
 def _grabber_loop():
     """Thread latar belakang yang terus menguras frame lama dan menyimpan 1 frame terbaru."""
-    global _cap, _latest_frame, _last_frame_ts, _last_error
+    global _cap, _camera_open_flag, _latest_frame, _last_frame_ts, _last_error
 
     while not _grabber_stop.is_set():
         with _cap_lock:
             cap = _cap
 
         if cap is None or not cap.isOpened():
+            _camera_open_flag = False
             time.sleep(0.05)
             continue
 
@@ -93,6 +98,7 @@ def _grabber_loop():
                 except Exception:
                     pass
                 _cap = None
+                _camera_open_flag = False
             with _frame_lock:
                 _latest_frame = None
             time.sleep(0.2)
@@ -102,8 +108,7 @@ def _grabber_loop():
         with _frame_lock:
             _latest_frame = processed
             _last_frame_ts = time.time()
-        with _cap_lock:
-            _last_error = None
+        _last_error = None
 
 
 def _ensure_grabber_running():
@@ -114,72 +119,92 @@ def _ensure_grabber_running():
         _grabber_thread.start()
 
 
+def _open_capture_blocking():
+    """Buka VideoCapture di luar _cap_lock agar tidak pernah memblokir request API."""
+    source_env = os.getenv("CAMERA_SOURCE", "0").strip()
+    is_windows = platform.system().lower() == "windows"
+
+    if source_env.isdigit():
+        target_indices = [int(source_env)]
+        for idx in range(3):
+            if idx not in target_indices:
+                target_indices.append(idx)
+
+        for idx in target_indices:
+            print(f"[camera] Mencoba membuka kamera index {idx}...")
+            if is_windows:
+                cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+            else:
+                cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
+                if not cap.isOpened():
+                    cap = cv2.VideoCapture(idx)
+
+            if cap.isOpened():
+                _configure_capture(cap, is_windows)
+                ret, frame = cap.read()
+                if ret and frame is not None:
+                    print(f"[camera] [OK] Kamera index {idx} berhasil dibuka!")
+                    return cap, frame
+                cap.release()
+        return None, None
+
+    print(f"[camera] Membuka streaming video dari: {source_env}")
+    # Set timeout koneksi & baca agar tidak hang permanen bila IP Webcam mati
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "timeout;4000000"
+    cap = cv2.VideoCapture(source_env)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        if hasattr(cv2, "CAP_PROP_OPEN_TIMEOUT_MSEC"):
+            cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 4000)
+        if hasattr(cv2, "CAP_PROP_READ_TIMEOUT_MSEC"):
+            cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 4000)
+        ret, frame = cap.read()
+        if ret and frame is not None:
+            print(f"[camera] [OK] Stream kamera {source_env} berhasil terhubung!")
+            return cap, frame
+    cap.release()
+    return None, None
+
+
 def init_camera():
-    global _cap, _last_failed_time, _last_error
-    with _cap_lock:
-        if _cap is not None and _cap.isOpened():
-            _ensure_grabber_running()
+    global _cap, _camera_open_flag, _last_failed_time, _last_error, _latest_frame, _last_frame_ts
+
+    if _camera_open_flag:
+        return _cap
+
+    if not _init_lock.acquire(blocking=False):
+        return None
+
+    try:
+        if _camera_open_flag:
             return _cap
 
         if time.time() - _last_failed_time < RETRY_COOLDOWN:
             return None
 
-        source_env = os.getenv("CAMERA_SOURCE", "0").strip()
-        is_windows = platform.system().lower() == "windows"
-
-        if source_env.isdigit():
-            target_indices = [int(source_env)]
-            for idx in range(3):
-                if idx not in target_indices:
-                    target_indices.append(idx)
-
-            for idx in target_indices:
-                print(f"[camera] Mencoba membuka kamera index {idx}...")
-                if is_windows:
-                    cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
-                else:
-                    cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
-                    if not cap.isOpened():
-                        cap = cv2.VideoCapture(idx)
-
-                if cap.isOpened():
-                    _configure_capture(cap, is_windows)
-                    ret, frame = cap.read()
-                    if ret and frame is not None:
-                        print(f"[camera] [OK] Kamera index {idx} berhasil dibuka!")
-                        _cap = cap
-                        _last_error = None
-                        with _frame_lock:
-                            _latest_frame = _postprocess_frame(frame)
-                            _last_frame_ts = time.time()
-                        _ensure_grabber_running()
-                        return _cap
-                    cap.release()
-        else:
-            print(f"[camera] Membuka streaming video dari: {source_env}")
-            cap = cv2.VideoCapture(source_env)
-            if cap.isOpened():
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-                ret, frame = cap.read()
-                if ret and frame is not None:
-                    print(f"[camera] [OK] Stream kamera {source_env} berhasil terhubung!")
-                    _cap = cap
-                    _last_error = None
-                    with _frame_lock:
-                        _latest_frame = _postprocess_frame(frame)
-                        _last_frame_ts = time.time()
-                    _ensure_grabber_running()
-                    return _cap
-            cap.release()
+        cap, first_frame = _open_capture_blocking()
+        if cap is not None and first_frame is not None:
+            processed = _postprocess_frame(first_frame)
+            with _cap_lock:
+                _cap = cap
+                _camera_open_flag = True
+                _last_error = None
+            with _frame_lock:
+                _latest_frame = processed
+                _last_frame_ts = time.time()
+            _ensure_grabber_running()
+            return _cap
 
         _last_failed_time = time.time()
-        _last_error = "Kamera tidak tersedia / gagal diakses. Periksa koneksi kamera atau URL stream."
+        _last_error = "Kamera tidak tersedia / gagal diakses. Periksa koneksi kamera atau IP Webcam."
         print("[camera] [WARN] Tidak ada kamera yang terdeteksi! Pastikan koneksi & izin kamera aktif.")
         return None
+    finally:
+        _init_lock.release()
 
 
 def release_camera():
-    global _cap, _last_error, _latest_frame
+    global _cap, _camera_open_flag, _last_error, _latest_frame
     _grabber_stop.set()
     with _cap_lock:
         if _cap is not None:
@@ -188,21 +213,20 @@ def release_camera():
             except Exception as e:
                 print(f"[camera] Error releasing camera: {e}")
             _cap = None
+        _camera_open_flag = False
         _last_error = None
     with _frame_lock:
         _latest_frame = None
 
 
 def is_camera_open() -> bool:
-    """Status fisik riil apakah handle kamera OpenCV sedang terbuka."""
-    with _cap_lock:
-        return _cap is not None and _cap.isOpened()
+    """Lock-free check agar tidak pernah memblokir event loop FastAPI."""
+    return _camera_open_flag
 
 
 def get_camera_error() -> Optional[str]:
     """Ambil pesan error terakhir bila kamera gagal dibuka."""
-    with _cap_lock:
-        return _last_error
+    return _last_error
 
 
 def get_last_frame_ts() -> float:
@@ -213,9 +237,9 @@ def get_last_frame_ts() -> float:
 
 def get_frame() -> Optional[np.ndarray]:
     """Ambil salinan 1 frame paling segar secara instan tanpa menunggu antrean buffer."""
-    if not is_camera_open():
+    if not _camera_open_flag:
         init_camera()
-        if not is_camera_open():
+        if not _camera_open_flag:
             return None
 
     with _frame_lock:

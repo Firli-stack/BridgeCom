@@ -1,0 +1,435 @@
+﻿@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+        .ab-root, .ab-root *, .ab-root *::before, .ab-root *::after { box-sizing: border-box; }
+
+        .ab-root {
+          font-family: 'Poppins', sans-serif;
+          min-height: 100vh;
+          background: linear-gradient(180.86deg, #00BFFF 24.68%, #BDEEF5 58.09%);
+          color: #000;
+          overflow-x: hidden;
+        }
+
+        /* ─── HEADER ─── */
+        .ab-header {
+          position: sticky; 
+          top: 0; 
+          z-index: 100;
+          height: 80px;
+          background: #76DEFF;
+          box-shadow: 0 4px 4px rgba(0,0,0,0.18);
+          display: flex; 
+          align-items: center; 
+          justify-content: space-between;
+          padding: 0 48px;
+        }
+
+        .ab-back-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          background: #005DFF;
+          color: #FFFFFF;
+          font-family: 'Poppins', sans-serif;
+          font-weight: 600;
+          font-size: 15px;
+          letter-spacing: 0.3px;
+          padding: 11px 26px;
+          border-radius: 24px;
+          border: none;
+          cursor: pointer;
+          box-shadow: 0 4px 12px rgba(0, 93, 255, 0.3);
+          transition: all 0.2s ease;
+        }
+        .ab-back-btn:hover {
+          background: #004ecc;
+          transform: translateY(-2px);
+          box-shadow: 0 6px 16px rgba(0, 93, 255, 0.4);
+        }
+
+
+        .ab-logo-group {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .ab-logo-mark {
+          width: 54px; 
+          height: 54px;
+          background: rgba(20,152,254,0.12);
+          border: 1px solid rgba(0,0,0,0.25);
+          box-shadow: 0 4px 6px 2px rgba(93,134,148,0.55);
+          border-radius: 14px;
+          display: flex; 
+          align-items: center; 
+          justify-content: center;
+        }
+
+        /* ─── HERO ─── */
+        .ab-hero {
+          max-width: 1200px;
+          margin: 0 auto;
+          padding: 60px 32px 30px;
+          text-align: center;
+        }
+
+        .ab-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 22px;
+          border-radius: 30px;
+          background: rgba(255, 255, 255, 0.9);
+          color: #003087;
+          font-size: 16px;
+          font-weight: 700;
+          margin-bottom: 24px;
+          box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+        }
+
+        .ab-title {
+          font-size: 44px;
+          font-weight: 800;
+          line-height: 1.3;
+          color: #000000;
+          margin-bottom: 24px;
+          letter-spacing: -0.5px;
+        }
+
+        .ab-desc {
+          font-size: 20px;
+          color: #1e293b;
+          line-height: 1.8;
+          max-width: 900px;
+          margin: 0 auto 30px;
+          font-weight: 500;
+        }
+
+        /* ─── 3 PILAR CARDS ─── */
+        .ab-grid-3 {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 28px;
+          max-width: 1260px;
+          margin: 40px auto;
+          padding: 0 32px;
+        }
+
+        .ab-card {
+          background: #B9F9FF;
+          border: 1px solid rgba(0, 0, 0, 0.12);
+          border-radius: 32px;
+          padding: 36px 30px;
+          box-shadow: 0 8px 20px rgba(93, 134, 148, 0.25);
+          transition: all 0.3s ease;
+          display: flex;
+          flex-direction: column;
+        }
+        .ab-card:hover {
+          transform: translateY(-6px);
+          box-shadow: 0 14px 28px rgba(93, 134, 148, 0.38);
+          background: #c5fbff;
+        }
+
+        .ab-card-icon {
+          width: 64px;
+          height: 64px;
+          border-radius: 20px;
+          background: rgba(255, 255, 255, 0.95);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-bottom: 22px;
+          box-shadow: 0 4px 10px rgba(0, 93, 255, 0.15);
+        }
+
+        .ab-card-title {
+          font-size: 22px;
+          font-weight: 700;
+          color: #002b66;
+          margin-bottom: 14px;
+        }
+
+        .ab-card-text {
+          font-size: 16px;
+          color: #0f172a;
+          line-height: 1.7;
+          font-weight: 400;
+        }
+
+        /* ─── STORY / VISI MISI ─── */
+        .ab-story-section {
+          max-width: 1260px;
+          margin: 60px auto;
+          padding: 56px 52px;
+          background: #B9F9FF;
+          border: 1px solid rgba(0, 0, 0, 0.12);
+          border-radius: 36px;
+          display: grid;
+          grid-template-columns: 1.15fr 0.85fr;
+          gap: 56px;
+          align-items: center;
+          box-shadow: 0 12px 36px rgba(93, 134, 148, 0.28);
+        }
+
+        .ab-story-content {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .ab-section-tag {
+          color: #005DFF;
+          font-weight: 800;
+          font-size: 15px;
+          text-transform: uppercase;
+          letter-spacing: 1px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: rgba(255, 255, 255, 0.9);
+          padding: 6px 16px;
+          border-radius: 20px;
+          width: fit-content;
+          box-shadow: 0 2px 8px rgba(0, 93, 255, 0.12);
+        }
+
+        .ab-story-title {
+          font-size: 34px;
+          font-weight: 800;
+          color: #002b66;
+          line-height: 1.3;
+          margin-top: 4px;
+        }
+
+        .ab-story-p {
+          font-size: 16.5px;
+          color: #0f172a;
+          line-height: 1.8;
+          font-weight: 400;
+        }
+
+        .ab-story-points {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 12px;
+          margin-top: 10px;
+        }
+
+        .ab-story-point-item {
+          background: rgba(255, 255, 255, 0.85);
+          border: 1px solid rgba(0, 93, 255, 0.15);
+          padding: 12px 16px;
+          border-radius: 16px;
+          font-size: 14.5px;
+          font-weight: 600;
+          color: #003087;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .ab-story-media {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          position: relative;
+        }
+
+        .ab-logo-frame {
+          width: 270px;
+          height: 270px;
+          border-radius: 36px;
+          background: #ffffff;
+          border: 4px solid #005DFF;
+          box-shadow: 0 0 0 10px rgba(255, 255, 255, 0.7), 0 20px 40px rgba(0, 93, 255, 0.25);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 28px;
+          transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease;
+        }
+        .ab-logo-frame:hover {
+          transform: translateY(-6px) scale(1.02);
+          box-shadow: 0 0 0 12px rgba(255, 255, 255, 0.85), 0 26px 50px rgba(0, 93, 255, 0.32);
+        }
+
+
+        .ab-logo-frame img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+        }
+
+
+        /* ─── TIM PENGEMBANG ─── */
+        .ab-team-section {
+          max-width: 1200px;
+          margin: 60px auto 90px;
+          padding: 0 32px;
+          text-align: center;
+        }
+
+        .ab-team-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 40px;
+          margin-top: 48px;
+        }
+
+        .ab-team-card {
+          background: #B9F9FF;
+          border: 1px solid rgba(0, 0, 0, 0.12);
+          border-radius: 36px;
+          padding: 42px 36px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          box-shadow: 0 8px 24px rgba(93, 134, 148, 0.25);
+          transition: all 0.3s ease;
+        }
+        .ab-team-card:hover {
+          transform: translateY(-6px);
+          box-shadow: 0 16px 32px rgba(93, 134, 148, 0.35);
+        }
+
+        .ab-team-avatar {
+          width: 130px;
+          height: 130px;
+          border-radius: 50%;
+          overflow: hidden;
+          margin-bottom: 22px;
+          border: 4px solid #005DFF;
+          box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.8);
+          background: #ffffff;
+        }
+        .ab-team-avatar img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+
+        .ab-member-name {
+          font-size: 24px;
+          font-weight: 700;
+          color: #000000;
+          margin-bottom: 6px;
+        }
+
+        .ab-member-role {
+          font-size: 16px;
+          color: #005DFF;
+          font-weight: 700;
+          margin-bottom: 14px;
+        }
+
+        .ab-member-bio {
+          font-size: 15px;
+          color: #334155;
+          line-height: 1.7;
+          margin-bottom: 24px;
+          font-weight: 400;
+          max-width: 440px;
+        }
+
+        .ab-social-wrap {
+          display: flex;
+          gap: 14px;
+        }
+
+        .ab-social-btn {
+          width: 46px;
+          height: 46px;
+          border-radius: 50%;
+          background: rgba(255, 255, 255, 0.95);
+          color: #005DFF;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-decoration: none;
+          transition: all 0.2s ease;
+          box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
+        }
+        .ab-social-btn:hover {
+          background: #005DFF;
+          color: #ffffff;
+          transform: translateY(-3px) scale(1.08);
+          box-shadow: 0 6px 14px rgba(0, 93, 255, 0.35);
+        }
+
+        /* ─── Responsive Media Queries ─── */
+        @media (max-width: 1024px) {
+          .ab-header { padding: 0 32px; }
+          .ab-hero { padding: 50px 32px 40px; }
+          .ab-title { font-size: 36px; line-height: 48px; }
+          .ab-grid-3 { grid-template-columns: repeat(2, 1fr); padding: 0 24px; }
+          .ab-story-section { margin: 40px 24px; padding: 44px 36px; }
+          .ab-team-grid { padding: 0 24px; }
+        }
+
+        @media (max-width: 768px) {
+          .ab-header { 
+            padding: 0 16px; 
+            height: 70px; 
+            gap: 12px;
+          }
+          .ab-back-btn { 
+            font-size: 13px; 
+            padding: 8px 14px; 
+            gap: 6px; 
+            white-space: nowrap;
+          }
+          .ab-logo-group { gap: 10px; }
+          .ab-logo-group span { font-size: 17px !important; }
+          .ab-logo-mark { width: 44px; height: 44px; border-radius: 12px; }
+          .ab-logo-mark img { width: 36px !important; height: 36px !important; }
+          
+          .ab-hero { padding: 40px 20px 32px; }
+          .ab-badge { font-size: 13.5px; padding: 6px 14px; }
+          .ab-title { font-size: 26px; line-height: 36px; margin: 16px 0 14px; }
+          .ab-desc { font-size: 15px; line-height: 28px; }
+
+          .ab-grid-3 { grid-template-columns: 1fr; gap: 20px; padding: 0 20px; margin: 24px auto; }
+          .ab-card { padding: 26px 22px; border-radius: 24px; }
+          .ab-card-title { font-size: 20px; }
+          .ab-card-text { font-size: 15px; }
+
+          .ab-story-section { 
+            grid-template-columns: 1fr; 
+            margin: 32px 20px; 
+            padding: 32px 24px; 
+            gap: 32px;
+            border-radius: 28px;
+            text-align: center;
+          }
+          .ab-story-content { align-items: center; }
+          .ab-section-tag { margin: 0 auto; }
+          .ab-story-title { font-size: 24px; line-height: 34px; }
+          .ab-story-p { font-size: 15px; line-height: 28px; text-align: left; }
+          .ab-story-points { grid-template-columns: 1fr; width: 100%; }
+          .ab-logo-frame { width: 180px; height: 180px; border-radius: 28px; padding: 18px; }
+
+          .ab-team-section { margin: 40px auto 60px; padding: 0 20px; }
+          .ab-team-grid { grid-template-columns: 1fr; gap: 24px; padding: 0; }
+          .ab-member-card { padding: 32px 20px; border-radius: 28px; }
+          .ab-member-name { font-size: 22px; }
+          .ab-member-bio { font-size: 14.5px; }
+        }
+
+        @media (max-width: 480px) {
+          .ab-header { 
+            padding: 0 12px; 
+            height: 64px; 
+          }
+          .ab-back-btn { 
+            font-size: 12px; 
+            padding: 6px 12px; 
+            border-radius: 18px;
+          }
+          .ab-logo-group span { display: none; }
+          .ab-logo-mark { width: 38px; height: 38px; border-radius: 10px; }
+          .ab-logo-mark img { width: 32px !important; height: 32px !important; }
+        }
+
+

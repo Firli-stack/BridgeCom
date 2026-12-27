@@ -162,9 +162,14 @@ export function TranslationPage({ onBack }) {
         const img = new Image();
         img.onload = () => {
           if (isActive && canvasRef.current) {
-            const ctx = canvasRef.current.getContext("2d");
+            const canvas = canvasRef.current;
+            if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+              canvas.width = img.naturalWidth;
+              canvas.height = img.naturalHeight;
+            }
+            const ctx = canvas.getContext("2d");
             if (ctx) {
-              ctx.drawImage(img, 0, 0, canvasRef.current.width, canvasRef.current.height);
+              ctx.drawImage(img, 0, 0);
             }
             setIsCameraLoading(false);
             setCameraError("");
@@ -429,12 +434,29 @@ export function TranslationPage({ onBack }) {
           <div className="flex-1 flex items-center justify-center bg-black p-2 relative overflow-hidden">
             <canvas
               ref={canvasRef}
-              width={640}
-              height={480}
-              className={`max-w-full max-h-full rounded-lg transition-opacity duration-300 ${
-                cameraOn && !isCameraLoading && !cameraError ? "opacity-100" : "opacity-0 absolute"
+              className={`max-w-full max-h-full w-auto h-auto object-contain rounded-lg transition-all duration-300 ${
+                cameraOn && !isCameraLoading && !cameraError
+                  ? systemMode === "standby"
+                    ? "opacity-45 blur-[1px]"
+                    : "opacity-100"
+                  : "opacity-0 absolute"
               }`}
             />
+
+            {/* Overlay Elegan saat Mode Smart Standby */}
+            {cameraOn && !isCameraLoading && !cameraError && systemMode === "standby" && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10 p-4">
+                <div className="bg-slate-900/85 border border-amber-400/50 backdrop-blur-md rounded-2xl px-6 py-4 text-center shadow-2xl max-w-sm">
+                  <p className="text-amber-300 font-bold text-base">
+                    🌙 Mode Smart Standby
+                  </p>
+                  <p className="text-slate-300 text-xs mt-1 leading-relaxed">
+                    Inferensi AI diistirahatkan untuk menghemat daya &amp; menjaga suhu CPU.
+                    Arahkan tangan ke kamera untuk aktif kembali.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Banner Peringatan Non-Blocking (FR-09) */}
             {warningMsg && (

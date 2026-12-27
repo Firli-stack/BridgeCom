@@ -113,7 +113,7 @@ for i, vp in enumerate(active_vids):
     if (i + 1) % 50 == 0 or i + 1 == len(active_vids):
         print(f"  Ekstraksi: {i+1}/{len(active_vids)}")
 
-print("✅ Ekstraksi selesai!\n")
+print("[OK] Ekstraksi selesai!\n")
 
 # ── Step 2: Load data ─────────────────────────────────────────────────────────
 npy = glob(f"{KEYPOINTS_PATH}/*.npy")
@@ -163,7 +163,7 @@ callbacks = [
     ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=5, min_lr=1e-6, verbose=1),
 ]
 
-print("\n🚀 Mulai training...\n")
+print("\n[INFO] Mulai training...\n")
 model.fit(X_train, y_train,
           epochs=60, batch_size=16,
           validation_data=(X_test, y_test),
@@ -177,7 +177,7 @@ with open(LABEL_MAP_PATH, "wb") as f:
 
 loss, acc = model.evaluate(X_test, y_test, verbose=0)
 print(f"\n{'='*56}")
-print(f"✅ Training selesai!")
+print("[OK] Training selesai!")
 print(f"   Akurasi test : {acc*100:.2f}%")
 print(f"   Loss test    : {loss:.4f}")
 print(f"   Model        : {MODEL_PATH}")

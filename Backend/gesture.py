@@ -353,10 +353,6 @@ def detect_hand(frame: np.ndarray):
             hand_found = True
             _draw_landmarks(frame, hand_lms, HAND_CONNECTIONS, h, w, (255, 200, 0))
 
-    status_txt = "Tangan Terdeteksi" if hand_found else "Tidak Ada Tangan"
-    status_color = (0, 230, 100) if hand_found else (60, 60, 200)
-    cv2.putText(frame, status_txt, (16, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.65, status_color, 2, cv2.LINE_AA)
-
     dt = max(now - _st._prev_time, 1e-6)
     inst_fps = 1.0 / dt
     _st._prev_time = now
@@ -366,8 +362,6 @@ def detect_hand(frame: np.ndarray):
         _st.current_fps = inst_fps if _st.current_fps == 0 else (0.8 * _st.current_fps + 0.2 * inst_fps)
         _st.hand_detected = hand_found
         fps_display = int(_st.current_fps)
-
-    cv2.putText(frame, f"FPS {fps_display}", (w - 110, h - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 220, 0), 2, cv2.LINE_AA)
 
     # Hanya masukkan ke buffer jika frame baru benar-benar diekstrak MediaPipe (hindari duplikat)
     if MODEL_LOADED and ran_detection:
@@ -399,18 +393,6 @@ def detect_hand(frame: np.ndarray):
         _st.pending_event = None
         low_conf = _st.low_confidence_flag
         _st.low_confidence_flag = False
-
-        if _st.display_gloss and now <= _st.display_until:
-            overlay_gloss = _st.display_gloss
-            overlay_conf = _st.display_conf
-        else:
-            overlay_gloss = None
-            overlay_conf = 0.0
-
-    if overlay_gloss:
-        cv2.rectangle(frame, (12, h - 80), (min(w - 12, 400), h - 12), (0, 0, 0), -1)
-        cv2.putText(frame, overlay_gloss, (20, h - 32), cv2.FONT_HERSHEY_DUPLEX, 1.3, (255, 255, 255), 2, cv2.LINE_AA)
-        cv2.putText(frame, f"{int(overlay_conf * 100)}%", (20, h - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 230, 100), 1, cv2.LINE_AA)
 
     meta = {
         "hand_detected": hand_found,

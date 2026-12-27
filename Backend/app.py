@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import buzzer as buzzer_module
 import camera
 import database
 import models
@@ -45,9 +46,17 @@ from auth import (
     verify_password,
 )
 from camera import get_frame
-from gesture import LABEL_MAP, detect_hand, get_ai_metrics, reset_detection_state
+from gesture import (
+    LABEL_MAP,
+    detect_hand,
+    detect_hand_standby_probe,
+    get_ai_metrics,
+    reset_detection_state,
+)
 from schemas import (
     ActivityLogResponse,
+    BuzzerConfigResponse,
+    BuzzerConfigUpdate,
     GestureFrequencyItem,
     StatisticsResponse,
     SystemStatusResponse,
@@ -75,6 +84,8 @@ MAX_VIDEO_SIZE = 20 * 1024 * 1024  # 20 MB
 
 TARGET_STREAM_FPS = max(5, int(os.getenv("TARGET_STREAM_FPS", "18")))
 JPEG_QUALITY = int(os.getenv("JPEG_QUALITY", "65"))
+STANDBY_TIMEOUT_SECONDS = max(5, int(os.getenv("STANDBY_TIMEOUT_SECONDS", "60")))
+STANDBY_POLL_INTERVAL = max(0.15, float(os.getenv("STANDBY_POLL_INTERVAL", "0.4")))
 DEVICE_CODE = os.getenv("DEVICE_ID", "bridgecom-rpi4-01")
 DEVICE_NAME = os.getenv("DEVICE_NAME", "Raspberry Pi 4 Edge Gateway")
 
@@ -138,6 +149,27 @@ _state_lock = asyncio.Lock()
 _is_shutting_down = False
 _start_time = datetime.now()
 _device_db_id: Optional[int] = None
+
+# Smart Standby state (FR-04 / NFR-09)
+_system_mode: str = "idle"  # idle | active | standby
+_last_hand_seen_ts: float = 0.0
+_last_wake_latency_ms: Optional[float] = None
+
+
+def _update_device_system_status(status_sistem: str):
+    """Perbarui kolom status_sistem pada tabel devices secara sinkron di worker thread."""
+    if _device_db_id is None:
+        return
+    db = database.SessionLocal()
+    try:
+        device = db.query(models.Device).filter(models.Device.id == _device_db_id).first()
+        if device and device.status_sistem != status_sistem:
+            device.status_sistem = status_sistem
+            db.commit()
+    except Exception as e:
+        print(f"[DB] Gagal update status_sistem device: {e}")
+    finally:
+        db.close()
 
 
 def _ensure_default_device() -> Optional[int]:
@@ -215,6 +247,9 @@ async def lifespan(app: FastAPI):
     database.ensure_schema_migrations()
     _device_db_id = _ensure_default_device()
 
+    # Konfirmasi singkat saat sistem siap digunakan (FR-07)
+    buzzer_module.buzzer.beep(reason="system_ready")
+
     ai_task = asyncio.create_task(ai_processor())
     app.state.ai_task = ai_task
 
@@ -231,6 +266,7 @@ async def lifespan(app: FastAPI):
             pass
 
     camera.release_camera()
+    buzzer_module.buzzer.cleanup()
     print("Backend stopped.")
 
 
@@ -266,6 +302,7 @@ app.add_middleware(
 
 async def ai_processor():
     global _latest_jpeg, _latest_frame_seq, _is_shutting_down
+    global _system_mode, _last_hand_seen_ts, _last_wake_latency_ms
 
     frame_budget = 1.0 / TARGET_STREAM_FPS
     last_camera_error_broadcast = 0.0
@@ -278,6 +315,9 @@ async def ai_processor():
                 if camera.is_camera_open():
                     camera.release_camera()
                     reset_detection_state()
+                if _system_mode != "idle":
+                    _system_mode = "idle"
+                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "idle"))
                 last_hand_status = None
                 await asyncio.sleep(0.1)
                 continue
@@ -300,6 +340,87 @@ async def ai_processor():
                 await asyncio.sleep(0.1)
                 continue
 
+            now = time.time()
+            if _system_mode == "idle":
+                _system_mode = "active"
+                _last_hand_seen_ts = now
+                asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
+                await result_manager.broadcast(
+                    {
+                        "type": "standby_status",
+                        "mode": "active",
+                        "idle_seconds": 0.0,
+                        "wake_latency_ms": None,
+                        "ts": now,
+                    }
+                )
+
+            # ── MODE SMART STANDBY (Low-Rate Polling, Tanpa Inferensi LSTM/TFLite) ──
+            if _system_mode == "standby":
+                wake_probe_start = time.perf_counter()
+                standby_frame, hand_found = await asyncio.to_thread(
+                    detect_hand_standby_probe,
+                    frame,
+                )
+
+                if hand_found:
+                    # Wake-up segera ke inferensi penuh (< 1 detik sesuai NFR-09 / TC-STB-02)
+                    processed_frame, new_event, meta = await asyncio.to_thread(
+                        detect_hand,
+                        frame,
+                    )
+                    wake_ms = round((time.perf_counter() - wake_probe_start) * 1000.0, 1)
+                    _last_wake_latency_ms = wake_ms
+                    _system_mode = "active"
+                    _last_hand_seen_ts = time.time()
+                    last_hand_status = True
+                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
+
+                    print(f"[standby] [WAKE] Tangan terdeteksi kembali! Wake latency: {wake_ms} ms")
+                    await result_manager.broadcast(
+                        {
+                            "type": "standby_status",
+                            "mode": "active",
+                            "idle_seconds": 0.0,
+                            "wake_latency_ms": wake_ms,
+                            "ts": _last_hand_seen_ts,
+                        }
+                    )
+
+                    success, encoded = await asyncio.to_thread(
+                        cv2.imencode,
+                        ".jpg",
+                        processed_frame,
+                        [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
+                    )
+                    if success:
+                        jpeg_bytes = encoded.tobytes()
+                        async with _frame_condition:
+                            _latest_jpeg = jpeg_bytes
+                            _latest_frame_seq += 1
+                            _frame_condition.notify_all()
+                    await asyncio.sleep(0.01)
+                    continue
+
+                # Tetap kirim pratinjau ringan pada low-rate polling agar layar tidak beku
+                success, encoded = await asyncio.to_thread(
+                    cv2.imencode,
+                    ".jpg",
+                    standby_frame,
+                    [cv2.IMWRITE_JPEG_QUALITY, 55],
+                )
+                if success:
+                    jpeg_bytes = encoded.tobytes()
+                    async with _frame_condition:
+                        _latest_jpeg = jpeg_bytes
+                        _latest_frame_seq += 1
+                        _frame_condition.notify_all()
+
+                elapsed = time.perf_counter() - loop_start
+                await asyncio.sleep(max(0.05, STANDBY_POLL_INTERVAL - elapsed))
+                continue
+
+            # ── MODE AKTIF (Inferensi Penuh) ──
             processed_frame, new_event, meta = await asyncio.to_thread(
                 detect_hand,
                 frame,
@@ -320,9 +441,34 @@ async def ai_processor():
                     _frame_condition.notify_all()
 
             now = time.time()
+            hand_now = bool(meta.get("hand_detected", False))
+
+            if hand_now:
+                _last_hand_seen_ts = now
+            else:
+                idle_elapsed = now - _last_hand_seen_ts
+                if idle_elapsed >= STANDBY_TIMEOUT_SECONDS:
+                    _system_mode = "standby"
+                    reset_detection_state()
+                    last_hand_status = False
+                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "standby"))
+                    print(
+                        f"[standby] [SLEEP] Tidak ada tangan selama {int(idle_elapsed)}s — "
+                        f"memasuki mode Smart Standby (low-rate polling)."
+                    )
+                    await result_manager.broadcast(
+                        {
+                            "type": "standby_status",
+                            "mode": "standby",
+                            "idle_seconds": round(idle_elapsed, 1),
+                            "wake_latency_ms": _last_wake_latency_ms,
+                            "ts": now,
+                        }
+                    )
+                    await asyncio.sleep(STANDBY_POLL_INTERVAL)
+                    continue
 
             # Broadcast perubahan status keberadaan tangan ke antarmuka pengguna
-            hand_now = bool(meta.get("hand_detected", False))
             if hand_now != last_hand_status:
                 last_hand_status = hand_now
                 await result_manager.broadcast(
@@ -339,6 +485,9 @@ async def ai_processor():
                 gloss = new_event["gloss"]
                 conf = float(new_event["confidence"])
 
+                # Picu umpan balik audio Active Buzzer GPIO 18 secara non-blocking (FR-07)
+                beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
+
                 # Simpan ke SQLite WAL secara non-blocking
                 asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
 
@@ -349,6 +498,7 @@ async def ai_processor():
                         "confidence": conf,
                         "seq": new_event["seq"],
                         "ts": new_event["ts"],
+                        "buzzer": beep_result,
                     }
                 )
             elif meta.get("low_confidence") and (now - last_low_conf_broadcast >= 2.5):
@@ -696,10 +846,15 @@ async def get_system_status(
     hw = await asyncio.to_thread(telemetry.get_hardware_telemetry)
     db_ok, journal_mode = await asyncio.to_thread(database.check_database_health)
     ai = get_ai_metrics()
+    buz = buzzer_module.buzzer.get_config()
 
     cam_open = camera.is_camera_open()
     uptime_seconds = int((datetime.now() - _start_time).total_seconds())
-    system_mode = "active" if (_active_video_clients > 0 and cam_open) else "idle"
+    idle_seconds = (
+        round(max(0.0, time.time() - _last_hand_seen_ts), 1)
+        if _system_mode in ("active", "standby") and _last_hand_seen_ts > 0
+        else 0.0
+    )
 
     return SystemStatusResponse(
         camera_online=cam_open,
@@ -716,13 +871,47 @@ async def get_system_status(
         model_loaded=ai["model_loaded"],
         database_online=db_ok,
         database_journal_mode=journal_mode,
-        system_mode=system_mode,
-        idle_seconds=0.0,
-        standby_timeout_seconds=int(os.getenv("STANDBY_TIMEOUT_SECONDS", "60")),
-        last_wake_latency_ms=None,
+        system_mode=_system_mode,
+        idle_seconds=idle_seconds,
+        standby_timeout_seconds=STANDBY_TIMEOUT_SECONDS,
+        last_wake_latency_ms=_last_wake_latency_ms,
         active_clients=_active_video_clients,
         fps=ai["fps"],
+        buzzer_muted=buz["muted"],
+        buzzer_duration_ms=buz["duration_ms"],
+        buzzer_hardware_mode=buz["hardware_mode"],
     )
+
+
+# ==========================================================
+# ACTIVE BUZZER CONTROL (FR-07 / TC-BUZ-01..02)
+# ==========================================================
+
+
+@app.get("/api/buzzer/config", response_model=BuzzerConfigResponse)
+async def get_buzzer_config():
+    return buzzer_module.buzzer.get_config()
+
+
+@app.post("/api/buzzer/config", response_model=BuzzerConfigResponse)
+async def update_buzzer_config(payload: BuzzerConfigUpdate):
+    updated = buzzer_module.buzzer.update_config(
+        muted=payload.muted,
+        duration_ms=payload.duration_ms,
+    )
+    await result_manager.broadcast(
+        {
+            "type": "buzzer_config",
+            "config": updated,
+            "ts": time.time(),
+        }
+    )
+    return updated
+
+
+@app.post("/api/buzzer/test")
+async def test_buzzer():
+    return buzzer_module.buzzer.beep(reason="manual_test")
 
 
 # ==========================================================
@@ -810,6 +999,8 @@ async def websocket_result(websocket: WebSocket):
             {
                 "type": "connected",
                 "status": "ready",
+                "mode": _system_mode,
+                "buzzer": buzzer_module.buzzer.get_config(),
                 "ts": time.time(),
             }
         )

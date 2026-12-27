@@ -86,7 +86,6 @@ CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.60"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "2")))
 AI_INPUT_SIZE = (320, 240)
-OVERLAY_DISPLAY_SECONDS = 2.5
 
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
@@ -108,9 +107,6 @@ class _State:
         self.low_confidence_flag = False
         self.detection_seq = 0
         self.cooldown_until = 0.0
-        self.display_gloss = None
-        self.display_conf = 0.0
-        self.display_until = 0.0
         self.infer_busy = False
         self._prev_time = time.time()
         self.current_fps = 0.0
@@ -132,9 +128,6 @@ def reset_detection_state():
         _st.no_hand_streak = 0
         _st.pending_event = None
         _st.low_confidence_flag = False
-        _st.display_gloss = None
-        _st.display_conf = 0.0
-        _st.display_until = 0.0
         _st.hand_detected = False
 
 
@@ -283,9 +276,6 @@ def _infer(seq: np.ndarray):
                     "ts": now,
                     "seq": _st.detection_seq,
                 }
-                _st.display_gloss = gloss
-                _st.display_conf = best_conf
-                _st.display_until = now + OVERLAY_DISPLAY_SECONDS
                 # State transition anti-spam: flush buffer & aktifkan cooldown
                 _st.buffer.clear()
                 _st.cooldown_until = now + COOLDOWN_SECONDS

@@ -309,6 +309,7 @@ async def ai_processor():
     last_camera_error_broadcast = 0.0
     last_hand_status: Optional[bool] = None
     last_low_conf_broadcast = 0.0
+    last_standby_probe_ts = 0.0
 
     try:
         while not _is_shutting_down:
@@ -356,58 +357,61 @@ async def ai_processor():
                     }
                 )
 
-            # ── MODE SMART STANDBY (Low-Rate Polling, Tanpa Inferensi LSTM/TFLite) ──
+            # ── MODE SMART STANDBY (AI Low-Rate Polling 0.4s, Preview Tetap Halus ~10 FPS) ──
             if _system_mode == "standby":
-                wake_probe_start = time.perf_counter()
-                standby_frame, hand_found = await asyncio.to_thread(
-                    detect_hand_standby_probe,
-                    frame,
-                )
-
-                if hand_found:
-                    # Wake-up segera ke inferensi penuh (< 1 detik sesuai NFR-09 / TC-STB-02)
-                    processed_frame, new_event, meta = await asyncio.to_thread(
-                        detect_hand,
+                hand_found = False
+                if (now - last_standby_probe_ts) >= STANDBY_POLL_INTERVAL:
+                    wake_probe_start = time.perf_counter()
+                    last_standby_probe_ts = now
+                    hand_found = await asyncio.to_thread(
+                        detect_hand_standby_probe,
                         frame,
                     )
-                    wake_ms = round((time.perf_counter() - wake_probe_start) * 1000.0, 1)
-                    _last_wake_latency_ms = wake_ms
-                    _system_mode = "active"
-                    _last_hand_seen_ts = time.time()
-                    last_hand_status = True
-                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
 
-                    print(f"[standby] [WAKE] Tangan terdeteksi kembali! Wake latency: {wake_ms} ms")
-                    await result_manager.broadcast(
-                        {
-                            "type": "standby_status",
-                            "mode": "active",
-                            "idle_seconds": 0.0,
-                            "wake_latency_ms": wake_ms,
-                            "ts": _last_hand_seen_ts,
-                        }
-                    )
+                    if hand_found:
+                        # Wake-up segera ke inferensi penuh (< 1 detik sesuai NFR-09 / TC-STB-02)
+                        processed_frame, new_event, meta = await asyncio.to_thread(
+                            detect_hand,
+                            frame,
+                        )
+                        wake_ms = round((time.perf_counter() - wake_probe_start) * 1000.0, 1)
+                        _last_wake_latency_ms = wake_ms
+                        _system_mode = "active"
+                        _last_hand_seen_ts = time.time()
+                        last_hand_status = True
+                        asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
 
-                    success, encoded = await asyncio.to_thread(
-                        cv2.imencode,
-                        ".jpg",
-                        processed_frame,
-                        [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
-                    )
-                    if success:
-                        jpeg_bytes = encoded.tobytes()
-                        async with _frame_condition:
-                            _latest_jpeg = jpeg_bytes
-                            _latest_frame_seq += 1
-                            _frame_condition.notify_all()
-                    await asyncio.sleep(0.01)
-                    continue
+                        print(f"[standby] [WAKE] Tangan terdeteksi kembali! Wake latency: {wake_ms} ms")
+                        await result_manager.broadcast(
+                            {
+                                "type": "standby_status",
+                                "mode": "active",
+                                "idle_seconds": 0.0,
+                                "wake_latency_ms": wake_ms,
+                                "ts": _last_hand_seen_ts,
+                            }
+                        )
 
-                # Tetap kirim pratinjau ringan pada low-rate polling agar layar tidak beku
+                        success, encoded = await asyncio.to_thread(
+                            cv2.imencode,
+                            ".jpg",
+                            processed_frame,
+                            [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
+                        )
+                        if success:
+                            jpeg_bytes = encoded.tobytes()
+                            async with _frame_condition:
+                                _latest_jpeg = jpeg_bytes
+                                _latest_frame_seq += 1
+                                _frame_condition.notify_all()
+                        await asyncio.sleep(0.01)
+                        continue
+
+                # Preview tetap halus (~10 FPS) tanpa beban Pose/TFLite agar tidak terasa lag
                 success, encoded = await asyncio.to_thread(
                     cv2.imencode,
                     ".jpg",
-                    standby_frame,
+                    frame,
                     [cv2.IMWRITE_JPEG_QUALITY, 55],
                 )
                 if success:
@@ -418,7 +422,7 @@ async def ai_processor():
                         _frame_condition.notify_all()
 
                 elapsed = time.perf_counter() - loop_start
-                await asyncio.sleep(max(0.05, STANDBY_POLL_INTERVAL - elapsed))
+                await asyncio.sleep(max(0.01, 0.10 - elapsed))
                 continue
 
             # ── MODE AKTIF (Inferensi Penuh) ──

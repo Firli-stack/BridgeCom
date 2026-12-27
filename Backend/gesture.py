@@ -157,12 +157,12 @@ def _init_landmarkers():
     return _st.hand_landmarker, _st.pose_landmarker
 
 
-def detect_hand_standby_probe(frame: np.ndarray) -> tuple[np.ndarray, bool]:
+def detect_hand_standby_probe(frame: np.ndarray) -> bool:
     """
     Mode Smart Standby (low-rate polling) sesuai FR-04 & NFR-09:
     - Hanya menjalankan hand_landmarker pada citra 320x240 (tanpa pose & tanpa TFLite).
     - Menghemat CPU dan menurunkan suhu Raspberry Pi 4 secara signifikan saat idle.
-    - Begitu tangan muncul kembali, mengembalikan hand_found=True untuk wake-up < 1 detik.
+    - Begitu tangan muncul kembali, mengembalikan True untuk wake-up < 1 detik.
     """
     hand_landmarker, _ = _init_landmarkers()
 
@@ -175,23 +175,8 @@ def detect_hand_standby_probe(frame: np.ndarray) -> tuple[np.ndarray, bool]:
 
     with _st.lock:
         _st.hand_detected = hand_found
-        _st.current_fps = 2.0
 
-    if not hand_found:
-        h, w = frame.shape[:2]
-        # Overlay ringan penanda mode hemat daya (hanya digambar bila masih standby)
-        cv2.rectangle(frame, (12, 12), (min(w - 12, 460), 54), (30, 30, 30), -1)
-        cv2.putText(
-            frame,
-            "SMART STANDBY - Arahkan tangan untuk aktif",
-            (22, 39),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            (0, 215, 255),
-            2,
-            cv2.LINE_AA,
-        )
-    return frame, hand_found
+    return hand_found
 
 
 def _draw_landmarks(frame, landmarks, connections, h, w, color=(0, 220, 130)):

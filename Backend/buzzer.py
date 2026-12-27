@@ -15,6 +15,7 @@ class ActiveBuzzerController:
     def __init__(self, gpio_pin: int = 18, default_duration_ms: int = 150):
         self.gpio_pin = gpio_pin
         self._muted = False
+        self._locked_by_admin = False
         self._duration_ms = self._clamp_duration(default_duration_ms)
         self._lock = threading.Lock()
         self._is_beeping = False
@@ -136,6 +137,7 @@ class ActiveBuzzerController:
             return {
                 "muted": self._muted,
                 "duration_ms": self._duration_ms,
+                "locked_by_admin": self._locked_by_admin,
                 "gpio_pin": self.gpio_pin,
                 "hardware_mode": self._hardware_mode,
                 "is_beeping": self._is_beeping,
@@ -146,6 +148,7 @@ class ActiveBuzzerController:
         self,
         muted: Optional[bool] = None,
         duration_ms: Optional[int] = None,
+        locked_by_admin: Optional[bool] = None,
     ) -> dict:
         with self._lock:
             if muted is not None:
@@ -157,9 +160,12 @@ class ActiveBuzzerController:
                         pass
             if duration_ms is not None:
                 self._duration_ms = self._clamp_duration(duration_ms)
+            if locked_by_admin is not None:
+                self._locked_by_admin = bool(locked_by_admin)
             return {
                 "muted": self._muted,
                 "duration_ms": self._duration_ms,
+                "locked_by_admin": self._locked_by_admin,
                 "gpio_pin": self.gpio_pin,
                 "hardware_mode": self._hardware_mode,
                 "is_beeping": self._is_beeping,

@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { KioskLayout } from "../components/layout/KioskLayout";
 
-const BUZZER_DURATION_OPTIONS = [100, 150, 250, 400, 600];
-
 export function TranslationPage({ onBack }) {
   const [cameraOn, setCameraOn] = useState(false);
   const [isCameraLoading, setIsCameraLoading] = useState(false);
@@ -21,10 +19,11 @@ export function TranslationPage({ onBack }) {
   const [warningMsg, setWarningMsg] = useState("");
   const [visualFlash, setVisualFlash] = useState(false);
 
-  // Kontrol Active Buzzer GPIO 18 (FR-07 / TC-BUZ-01..02)
+  // Kontrol Active Buzzer GPIO 18 (FR-07 / TC-BUZ-01)
   const [buzzerConfig, setBuzzerConfig] = useState({
     muted: false,
     duration_ms: 150,
+    locked_by_admin: false,
     gpio_pin: 18,
     hardware_mode: "simulation",
   });
@@ -72,34 +71,29 @@ export function TranslationPage({ onBack }) {
     loadBuzzerConfig();
   }, []);
 
-  const updateBuzzerConfig = async (patch) => {
+  const handleToggleBuzzerMute = async () => {
+    if (buzzerConfig.locked_by_admin) {
+      showTemporaryWarning("Kontrol buzzer sedang dikunci oleh Admin.");
+      return;
+    }
     setBuzzerSaving(true);
     try {
-      const res = await fetch("/api/buzzer/config", {
+      const res = await fetch("/api/buzzer/mute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ muted: !buzzerConfig.muted }),
       });
       if (res.ok) {
         const data = await res.json();
         setBuzzerConfig(data);
+      } else if (res.status === 403) {
+        showTemporaryWarning("Kontrol buzzer sedang dikunci oleh Admin.");
       }
     } catch (err) {
-      console.error("Gagal mengubah konfigurasi buzzer:", err);
-      showTemporaryWarning("Gagal memperbarui pengaturan buzzer.");
+      console.error("Gagal mengubah status mute buzzer:", err);
+      showTemporaryWarning("Gagal memperbarui status buzzer.");
     } finally {
       setBuzzerSaving(false);
-    }
-  };
-
-  const handleTestBuzzer = async () => {
-    try {
-      const res = await fetch("/api/buzzer/test", { method: "POST" });
-      if (res.ok) {
-        triggerVisualFlash();
-      }
-    } catch (err) {
-      console.error("Gagal tes buzzer:", err);
     }
   };
 
@@ -355,45 +349,30 @@ export function TranslationPage({ onBack }) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Kontrol Active Buzzer GPIO 18 (FR-07 / TC-BUZ-01..02) */}
-          <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1">
-            <button
-              type="button"
-              disabled={buzzerSaving}
-              onClick={() => updateBuzzerConfig({ muted: !buzzerConfig.muted })}
-              className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${
-                buzzerConfig.muted
-                  ? "bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30"
-                  : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30"
-              }`}
-              title={`Active Buzzer GPIO ${buzzerConfig.gpio_pin} (${buzzerConfig.hardware_mode})`}
-            >
-              {buzzerConfig.muted ? "🔇 Buzzer Mute" : "🔊 Buzzer Aktif"}
-            </button>
-
-            <select
-              aria-label="Durasi bunyi buzzer"
-              disabled={buzzerSaving}
-              value={buzzerConfig.duration_ms}
-              onChange={(e) => updateBuzzerConfig({ duration_ms: Number(e.target.value) })}
-              className="bg-slate-900 text-slate-200 text-xs border border-slate-600 rounded px-1.5 py-1 outline-none"
-            >
-              {BUZZER_DURATION_OPTIONS.map((ms) => (
-                <option key={ms} value={ms}>
-                  {ms} ms
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              disabled={buzzerSaving}
-              onClick={handleTestBuzzer}
-              className="text-xs text-slate-300 hover:text-white bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded transition-colors"
-            >
-              Tes
-            </button>
-          </div>
+          {/* Kontrol Mute/Unmute Active Buzzer (FR-07; durasi & tes dikelola Admin) */}
+          <button
+            type="button"
+            disabled={buzzerSaving || buzzerConfig.locked_by_admin}
+            onClick={handleToggleBuzzerMute}
+            className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
+              buzzerConfig.locked_by_admin
+                ? "bg-slate-800 text-slate-400 border-slate-700 cursor-not-allowed"
+                : buzzerConfig.muted
+                ? "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
+                : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
+            }`}
+            title={
+              buzzerConfig.locked_by_admin
+                ? "Kontrol buzzer sedang dikunci oleh Admin"
+                : `Active Buzzer GPIO ${buzzerConfig.gpio_pin} (${buzzerConfig.duration_ms}ms)`
+            }
+          >
+            {buzzerConfig.locked_by_admin
+              ? `🔒 ${buzzerConfig.muted ? "Buzzer Mute" : "Buzzer Aktif"} (Dikunci Admin)`
+              : buzzerConfig.muted
+              ? "🔇 Buzzer Mute"
+              : "🔊 Buzzer Aktif"}
+          </button>
 
           <button
             type="button"

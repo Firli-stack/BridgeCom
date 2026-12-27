@@ -162,9 +162,14 @@ export function TranslationPage({ onBack }) {
         const img = new Image();
         img.onload = () => {
           if (isActive && canvasRef.current) {
-            const ctx = canvasRef.current.getContext("2d");
+            const canvas = canvasRef.current;
+            if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+              canvas.width = img.naturalWidth;
+              canvas.height = img.naturalHeight;
+            }
+            const ctx = canvas.getContext("2d");
             if (ctx) {
-              ctx.drawImage(img, 0, 0, canvasRef.current.width, canvasRef.current.height);
+              ctx.drawImage(img, 0, 0);
             }
             setIsCameraLoading(false);
             setCameraError("");
@@ -429,9 +434,7 @@ export function TranslationPage({ onBack }) {
           <div className="flex-1 flex items-center justify-center bg-black p-2 relative overflow-hidden">
             <canvas
               ref={canvasRef}
-              width={640}
-              height={480}
-              className={`max-w-full max-h-full rounded-lg transition-opacity duration-300 ${
+              className={`max-w-full max-h-full w-auto h-auto object-contain rounded-lg transition-opacity duration-300 ${
                 cameraOn && !isCameraLoading && !cameraError ? "opacity-100" : "opacity-0 absolute"
               }`}
             />

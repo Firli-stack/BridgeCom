@@ -121,13 +121,6 @@ export function TranslationPage({ onBack }) {
 
     if (!cameraOn) {
       cleanupSockets();
-      setWsStatus("disconnected");
-      setIsCameraLoading(false);
-      setSystemMode("idle");
-      setHandDetected(false);
-      setFps(0);
-      setCameraError("");
-      setWarningMsg("");
       return;
     }
 
@@ -150,10 +143,6 @@ export function TranslationPage({ onBack }) {
     const connectSockets = () => {
       cleanupSockets();
       if (!isActive) return;
-
-      setIsCameraLoading(true);
-      setCameraError("");
-      setWsStatus(reconnectAttempt > 0 ? "reconnecting" : "connecting");
 
       // 1. WebSocket Video Stream
       const wsVideo = new WebSocket(`${wsBase}/ws/video`);
@@ -278,6 +267,26 @@ export function TranslationPage({ onBack }) {
     };
   }, []);
 
+  const handleToggleCamera = () => {
+    setCameraOn((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsCameraLoading(true);
+        setCameraError("");
+        setWsStatus("connecting");
+      } else {
+        setWsStatus("disconnected");
+        setIsCameraLoading(false);
+        setSystemMode("idle");
+        setHandDetected(false);
+        setFps(0);
+        setCameraError("");
+        setWarningMsg("");
+      }
+      return next;
+    });
+  };
+
   const handleResetTranslation = () => {
     setCurrentWord("...");
     setConfidence(0);
@@ -396,7 +405,7 @@ export function TranslationPage({ onBack }) {
                   type="checkbox"
                   className="sr-only peer"
                   checked={cameraOn}
-                  onChange={() => setCameraOn((prev) => !prev)}
+                  onChange={handleToggleCamera}
                 />
                 <div className="w-14 h-7 bg-slate-600 rounded-full peer peer-checked:bg-green-500 transition-all duration-300" />
                 <div
@@ -452,8 +461,13 @@ export function TranslationPage({ onBack }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setCameraOn(false);
-                    setTimeout(() => setCameraOn(true), 150);
+                    handleToggleCamera();
+                    setTimeout(() => {
+                      setIsCameraLoading(true);
+                      setCameraError("");
+                      setWsStatus("connecting");
+                      setCameraOn(true);
+                    }, 150);
                   }}
                   className="mt-3 text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 rounded-lg transition-colors"
                 >

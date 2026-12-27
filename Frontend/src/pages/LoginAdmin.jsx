@@ -73,17 +73,36 @@ export function LoginAdmin({ onLogin, onBack }) {
         body: JSON.stringify({ username, password }),
       });
 
+      const contentType = response.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      const data = isJson ? await response.json() : null;
+
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.detail || "Username atau password salah!");
+        if (response.status === 401 || response.status === 403) {
+          // Kosongkan form saat kredensial salah sesuai UC-04
+          setUsername("");
+          setPassword("");
+          throw new Error(data?.detail || "Username atau Password salah");
+        }
+        throw new Error(
+          data?.detail || "Gagal terhubung ke server backend. Periksa layanan server."
+        );
       }
 
-      const data = await response.json();
+      if (!data?.access_token) {
+        throw new Error("Respons autentikasi tidak valid dari server.");
+      }
+
       localStorage.setItem("admin_token", data.access_token);
       onLogin?.();
-      
     } catch (err) {
-      setError(err.message);
+      const isNetworkErr =
+        err instanceof TypeError || err.message === "Failed to fetch";
+      setError(
+        isNetworkErr
+          ? "Gagal terhubung ke server backend. Pastikan layanan aktif."
+          : err.message
+      );
       setShake(true);
       setTimeout(() => setShake(false), 500);
     } finally {

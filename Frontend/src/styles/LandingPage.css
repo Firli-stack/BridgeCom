@@ -394,11 +394,11 @@
         .bc-vm-grid > div {
           position: relative;
           overflow: hidden;
-          background: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(185, 249, 255, 0.65));
-          border: 1px solid rgba(0, 93, 255, 0.18);
+          background: #B9F9FF;
+          border: 1px solid rgba(0, 93, 255, 0.2);
           border-radius: 24px;
           padding: 32px 34px;
-          box-shadow: 0 10px 28px rgba(38, 200, 255, 0.22);
+          box-shadow: 0 8px 24px rgba(0, 93, 255, 0.14);
           transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease;
           animation: bcVmFadeUp 0.7s ease both;
         }
@@ -410,9 +410,7 @@
           position: absolute;
           top: 0; left: 0; right: 0;
           height: 5px;
-          background: linear-gradient(90deg, #005DFF, #00BFFF, #005DFF);
-          background-size: 200% 100%;
-          animation: bcVmShimmer 4s linear infinite;
+          background: #005DFF;
         }
         .bc-vm-grid > div:hover {
           transform: translateY(-6px);

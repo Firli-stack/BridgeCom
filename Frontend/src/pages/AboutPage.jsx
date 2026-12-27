@@ -59,7 +59,7 @@ const team = [
     github: "https://github.com/Firli-stack",
     linkedin: "https://www.linkedin.com/in/firli-hanifurahman/",
     email: "mailto:firlihanifurahman753@Gmail.com",
-    bio: "Fokus pada pengembangan arsitektur IoT, komunikasi telemetry MQTT, dan integrasi backend real-time FastAPI."
+    bio: "Fokus pada arsitektur Edge IoT, efisiensi komputasi (Smart Standby), komunikasi real-time WebSocket, umpan balik audio Active Buzzer, dan dashboard telemetri perangkat."
   },
   {
     name: "Marsel V.P Naibaho",
@@ -579,9 +579,9 @@ export function AboutPage({ onBack, onStart }) {
             <div className="ab-card-icon">
               <GlobeIcon />
             </div>
-            <h3 className="ab-card-title">Ekosistem IoT Terdistribusi</h3>
+            <h3 className="ab-card-title">Komunikasi Real-Time & Edge IoT</h3>
             <p className="ab-card-text">
-              Terintegrasi dengan protokol MQTT standar industri dan WebSocket, memungkinkan sistem penerjemah terhubung langsung ke smart kiosk maupun sensor eksternal.
+              Berjalan mandiri (offline-first) di Raspberry Pi 4 dengan protokol WebSocket berlatensi rendah, manajemen siaga cerdas (Smart Standby), serta umpan balik audio lokal Active Buzzer.
             </p>
           </div>
         </div>

@@ -4,7 +4,7 @@ uvicorn[standard]==0.48.0
 
 # AI & Machine Learning
 tensorflow==2.18.0
-mediapipe==0.10.14
+mediapipe==0.10.15
 scikit-learn==1.8.0
 scipy==1.17.1
 
@@ -28,6 +28,6 @@ pandas==3.0.3
 matplotlib==3.10.9
 protobuf==4.25.3
 
-# IoT & Configuration
-paho-mqtt==2.1.0
+# IoT Hardware Telemetry & Configuration
+psutil==6.1.1
 python-dotenv==1.0.1

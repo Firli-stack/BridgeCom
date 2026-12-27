@@ -1,23 +1,6 @@
 services:
   # -------------------------------------------------------------
-  # 1. MQTT Broker (Eclipse Mosquitto) untuk IoT Telemetry
-  # -------------------------------------------------------------
-  mqtt-broker:
-    image: eclipse-mosquitto:2.0
-    container_name: bridgecom-mqtt
-    restart: unless-stopped
-    ports:
-      - "1883:1883"
-      - "9001:9001"
-    volumes:
-      - mosquitto_data:/mosquitto/data
-      - mosquitto_log:/mosquitto/log
-    command: mosquitto -c /mosquitto-no-auth.conf
-    networks:
-      - bridgecom-network
-
-  # -------------------------------------------------------------
-  # 2. Backend (FastAPI + AI Engine + Hot Reload)
+  # 1. Backend (FastAPI + Edge AI Engine + Hot Reload)
   # -------------------------------------------------------------
   backend:
     build:
@@ -29,22 +12,20 @@ services:
       - "8000:8000"
     environment:
       - CAMERA_SOURCE=0
-      - MQTT_BROKER_HOST=mqtt-broker
-      - MQTT_BROKER_PORT=1883
-      - MQTT_TOPIC_GESTURE=bridgecom/gesture/detected
-      - MQTT_TOPIC_STATUS=bridgecom/device/status
-      - MQTT_TOPIC_SENSOR=bridgecom/sensor/trigger
+      - DEVICE_ID=bridgecom-rpi4-01
+      - DEVICE_NAME=Raspberry Pi 4 Edge Gateway
+      - STANDBY_TIMEOUT_SECONDS=60
+      - BUZZER_GPIO_PIN=18
+      - BUZZER_DURATION_MS=150
     volumes:
       - ./Backend:/app # Live-Sync kode backend (Auto-Reload Python)
       - backend_data:/app/uploads
     command: uvicorn app:app --host 0.0.0.0 --port 8000 --reload
-    depends_on:
-      - mqtt-broker
     networks:
       - bridgecom-network
 
   # -------------------------------------------------------------
-  # 3. Frontend (React + Vite Hot Reload)
+  # 2. Frontend (React + Vite Hot Reload)
   # -------------------------------------------------------------
   frontend:
     build:
@@ -68,6 +49,4 @@ networks:
     driver: bridge
 
 volumes:
-  mosquitto_data:
-  mosquitto_log:
   backend_data:

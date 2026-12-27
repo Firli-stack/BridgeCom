@@ -32,7 +32,6 @@ import camera
 import database
 import models
 import schemas
-import mqtt_manager
 
 from auth import (
     verify_password,
@@ -126,9 +125,6 @@ async def lifespan(app: FastAPI):
 
     database.Base.metadata.create_all(bind=database.engine)
 
-    # Inisialisasi koneksi MQTT untuk IoT Telemetry
-    mqtt_manager.init_mqtt()
-
     ai_task = asyncio.create_task(ai_processor())
 
     app.state.ai_task = ai_task
@@ -138,8 +134,6 @@ async def lifespan(app: FastAPI):
     _is_shutting_down = True
 
     print("\nStopping backend...")
-
-    mqtt_manager.stop_mqtt()
 
 
     if (
@@ -229,9 +223,6 @@ async def ai_processor():
                     # Simpan ke DB secara non-blocking di worker thread
                     await asyncio.to_thread(_save_activity_log, gloss, conf)
                     _last_db_saved_gloss = gloss
-
-                # Publish gesture ke MQTT Broker untuk IoT System
-                mqtt_manager.publish_gesture(gloss, conf)
 
                 _latest_result = {
                     "gloss": gloss,

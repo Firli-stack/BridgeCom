@@ -11,7 +11,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - CAMERA_SOURCE=0
+      - CAMERA_SOURCE=${CAMERA_SOURCE:-0}
       - DEVICE_ID=bridgecom-rpi4-01
       - DEVICE_NAME=Raspberry Pi 4 Edge Gateway
       - STANDBY_TIMEOUT_SECONDS=60

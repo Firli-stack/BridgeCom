@@ -1,0 +1,11 @@
+{
+  "include": [
+    "Backend"
+  ],
+  "extraPaths": [
+    "Backend"
+  ],
+  "pythonVersion": "3.11",
+  "reportMissingImports": "none",
+  "reportMissingModuleSource": "none"
+}

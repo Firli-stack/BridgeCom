@@ -1,109 +1,196 @@
+"""
+app.py — Backend Utama BridgeCom (FastAPI + WebSocket Real-Time + Telemetri Riil + SQLite WAL)
+Dioptimalkan untuk Raspberry Pi 4:
+- Pre-encode JPEG sekali per frame untuk dibagikan ke seluruh klien /ws/video (hemat CPU).
+- Broadcast event-driven ke seluruh klien /ws/result tanpa polling sibuk (minim latensi).
+- Penulisan log SQLite WAL dilakukan di worker thread non-blocking.
+"""
 import asyncio
+import csv
+import io
 import os
-import shutil
 import time
 import uuid
-
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import cv2
-
 from fastapi import (
-    FastAPI,
     Depends,
-    HTTPException,
-    WebSocket,
-    WebSocketDisconnect,
-    UploadFile,
+    FastAPI,
     File,
     Form,
+    HTTPException,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
     status,
 )
-
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import camera
 import database
 import models
 import schemas
-
+import telemetry
 from auth import (
-    verify_password,
     create_access_token,
     get_current_admin_user,
+    verify_password,
 )
-
 from camera import get_frame
-from gesture import detect_hand, LABEL_MAP
-
+from gesture import LABEL_MAP, detect_hand, get_ai_metrics, reset_detection_state
 from schemas import (
-    UserLogin,
-    Token,
     ActivityLogResponse,
+    GestureFrequencyItem,
     StatisticsResponse,
     SystemStatusResponse,
+    Token,
+    UserLogin,
 )
 
 # ==========================================================
-# PATH CONFIGURATION
+# PATH & UPLOAD CONFIGURATION
 # ==========================================================
 
 BASE_DIR = Path(__file__).resolve().parent
-
 UPLOAD_DIR = BASE_DIR / "uploads"
-
 VIDEO_DIR = UPLOAD_DIR / "gesture-videos"
-
 VIDEO_DIR.mkdir(parents=True, exist_ok=True)
 
-ALLOWED_EXTENSIONS = {
-    ".mp4",
-    ".webm",
-    ".mov",
-    ".avi",
-}
-
+ALLOWED_EXTENSIONS = {".mp4", ".webm", ".mov", ".avi"}
 ALLOWED_MIME = {
     "video/mp4",
     "video/webm",
     "video/quicktime",
     "video/x-msvideo",
 }
+MAX_VIDEO_SIZE = 20 * 1024 * 1024  # 20 MB
 
-MAX_VIDEO_SIZE = 20 * 1024 * 1024
+TARGET_STREAM_FPS = max(5, int(os.getenv("TARGET_STREAM_FPS", "18")))
+JPEG_QUALITY = int(os.getenv("JPEG_QUALITY", "65"))
+DEVICE_CODE = os.getenv("DEVICE_ID", "bridgecom-rpi4-01")
+DEVICE_NAME = os.getenv("DEVICE_NAME", "Raspberry Pi 4 Edge Gateway")
+
+# ==========================================================
+# WEBSOCKET CONNECTION MANAGER (MULTI-CLIENT, LOW LATENCY)
+# ==========================================================
+
+
+class ResultConnectionManager:
+    """Mengelola koneksi /ws/result agar semua klien menerima event secara paralel."""
+
+    def __init__(self):
+        self._connections: set[WebSocket] = set()
+        self._lock = asyncio.Lock()
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        async with self._lock:
+            self._connections.add(websocket)
+
+    async def disconnect(self, websocket: WebSocket):
+        async with self._lock:
+            self._connections.discard(websocket)
+
+    async def broadcast(self, payload: dict):
+        async with self._lock:
+            targets = list(self._connections)
+        if not targets:
+            return
+
+        dead: list[WebSocket] = []
+        for ws in targets:
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+
+        if dead:
+            async with self._lock:
+                for ws in dead:
+                    self._connections.discard(ws)
+
+    async def count(self) -> int:
+        async with self._lock:
+            return len(self._connections)
+
+
+result_manager = ResultConnectionManager()
 
 # ==========================================================
 # GLOBAL STATE & THREADING
 # ==========================================================
 
-_latest_frame = None
+_latest_jpeg: Optional[bytes] = None
+_latest_frame_seq: int = 0
+_frame_condition = asyncio.Condition()
 
-_latest_result = {
-    "gloss": None,
-    "confidence": 0.0,
-    "ts": 0.0,
-}
-
-_last_db_saved_gloss = None
-_last_sent_gloss = None
-
-_active_video_clients = 0
+_active_video_clients: int = 0
 _state_lock = asyncio.Lock()
 
 _is_shutting_down = False
 _start_time = datetime.now()
+_device_db_id: Optional[int] = None
 
-def _save_activity_log(gloss: str, confidence: float):
-    """Fungsi helper sinkron untuk menyimpan log ke SQLite di thread terpisah"""
+
+def _ensure_default_device() -> Optional[int]:
+    """Pastikan record perangkat Raspberry Pi terdaftar di tabel devices."""
     db = database.SessionLocal()
     try:
+        device = (
+            db.query(models.Device)
+            .filter(models.Device.device_code == DEVICE_CODE)
+            .first()
+        )
+        if not device:
+            admin = (
+                db.query(models.User)
+                .filter(models.User.is_admin.is_(True))
+                .first()
+            )
+            device = models.Device(
+                id_admin=admin.id if admin else None,
+                device_code=DEVICE_CODE,
+                nama_device=DEVICE_NAME,
+                status_device="online",
+                status_sistem="idle",
+            )
+            db.add(device)
+            db.commit()
+            db.refresh(device)
+        else:
+            device.status_device = "online"
+            db.commit()
+        return device.id
+    except Exception as e:
+        print(f"[DB] Gagal inisialisasi device default: {e}")
+        return None
+    finally:
+        db.close()
+
+
+def _save_activity_log(gloss: str, confidence: float):
+    """Fungsi helper sinkron untuk menyimpan log ke SQLite WAL di worker thread."""
+    db = database.SessionLocal()
+    try:
+        gesture_row = (
+            db.query(models.Gesture)
+            .filter(
+                (models.Gesture.label_model == gloss)
+                | (func.lower(models.Gesture.name) == gloss.lower())
+            )
+            .first()
+        )
         log = models.ActivityLog(
+            id_device=_device_db_id,
+            id_gesture=gesture_row.id if gesture_row else None,
             gesture_text=gloss,
             confidence=float(confidence),
         )
@@ -114,49 +201,38 @@ def _save_activity_log(gloss: str, confidence: float):
     finally:
         db.close()
 
+
 # ==========================================================
 # LIFESPAN
 # ==========================================================
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-
-    global _is_shutting_down
+    global _is_shutting_down, _device_db_id
 
     database.Base.metadata.create_all(bind=database.engine)
+    database.ensure_schema_migrations()
+    _device_db_id = _ensure_default_device()
 
     ai_task = asyncio.create_task(ai_processor())
-
     app.state.ai_task = ai_task
 
     yield
 
     _is_shutting_down = True
-
     print("\nStopping backend...")
 
-
-    if (
-        hasattr(app.state, "ai_task")
-        and not app.state.ai_task.done()
-    ):
+    if hasattr(app.state, "ai_task") and not app.state.ai_task.done():
         app.state.ai_task.cancel()
-
         try:
-            await asyncio.wait_for(
-                app.state.ai_task,
-                timeout=3
-            )
-
-        except asyncio.CancelledError:
-            pass
-
-        except asyncio.TimeoutError:
+            await asyncio.wait_for(app.state.ai_task, timeout=3)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
             pass
 
     camera.release_camera()
-
     print("Backend stopped.")
+
 
 # ==========================================================
 # APP
@@ -164,6 +240,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="BridgeCom API",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -181,62 +258,122 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 # ==========================================================
-# AI PROCESSOR
+# AI PROCESSOR (PRE-ENCODE JPEG & EVENT BROADCAST)
 # ==========================================================
+
 
 async def ai_processor():
+    global _latest_jpeg, _latest_frame_seq, _is_shutting_down
 
-    global _latest_frame
-    global _latest_result
-    global _last_db_saved_gloss
-    global _is_shutting_down
+    frame_budget = 1.0 / TARGET_STREAM_FPS
+    last_camera_error_broadcast = 0.0
+    last_hand_status: Optional[bool] = None
+    last_low_conf_broadcast = 0.0
 
     try:
-
         while not _is_shutting_down:
-
             if _active_video_clients <= 0:
-
-                if camera._cap is not None:
+                if camera.is_camera_open():
                     camera.release_camera()
-
+                    reset_detection_state()
+                last_hand_status = None
                 await asyncio.sleep(0.1)
                 continue
 
-            frame = await asyncio.to_thread(get_frame)
+            loop_start = time.perf_counter()
 
+            frame = await asyncio.to_thread(get_frame)
             if frame is None:
-                await asyncio.sleep(0.05)
+                now = time.time()
+                err_msg = camera.get_camera_error()
+                if err_msg and (now - last_camera_error_broadcast >= 3.0):
+                    await result_manager.broadcast(
+                        {
+                            "type": "camera_error",
+                            "message": err_msg,
+                            "ts": now,
+                        }
+                    )
+                    last_camera_error_broadcast = now
+                await asyncio.sleep(0.1)
                 continue
 
-            frame, gloss, conf = await asyncio.to_thread(
+            processed_frame, new_event, meta = await asyncio.to_thread(
                 detect_hand,
                 frame,
             )
 
-            _latest_frame = frame.copy()
+            # Encode JPEG sekali saja untuk semua klien /ws/video (hemat CPU RPi 4)
+            success, encoded = await asyncio.to_thread(
+                cv2.imencode,
+                ".jpg",
+                processed_frame,
+                [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY],
+            )
+            if success:
+                jpeg_bytes = encoded.tobytes()
+                async with _frame_condition:
+                    _latest_jpeg = jpeg_bytes
+                    _latest_frame_seq += 1
+                    _frame_condition.notify_all()
 
-            if gloss:
+            now = time.time()
 
-                if gloss != _last_db_saved_gloss:
-                    # Simpan ke DB secara non-blocking di worker thread
-                    await asyncio.to_thread(_save_activity_log, gloss, conf)
-                    _last_db_saved_gloss = gloss
+            # Broadcast perubahan status keberadaan tangan ke antarmuka pengguna
+            hand_now = bool(meta.get("hand_detected", False))
+            if hand_now != last_hand_status:
+                last_hand_status = hand_now
+                await result_manager.broadcast(
+                    {
+                        "type": "hand_status",
+                        "hand_detected": hand_now,
+                        "fps": meta.get("fps", 0),
+                        "ts": now,
+                    }
+                )
 
-                _latest_result = {
-                    "gloss": gloss,
-                    "confidence": float(conf),
-                    "ts": time.time(),
-                }
+            # Broadcast hasil deteksi gestur valid (consume-once, anti-spam)
+            if new_event:
+                gloss = new_event["gloss"]
+                conf = float(new_event["confidence"])
 
-            await asyncio.sleep(0.05)
+                # Simpan ke SQLite WAL secara non-blocking
+                asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
+
+                await result_manager.broadcast(
+                    {
+                        "type": "gesture",
+                        "gloss": gloss,
+                        "confidence": conf,
+                        "seq": new_event["seq"],
+                        "ts": new_event["ts"],
+                    }
+                )
+            elif meta.get("low_confidence") and (now - last_low_conf_broadcast >= 2.5):
+                last_low_conf_broadcast = now
+                await result_manager.broadcast(
+                    {
+                        "type": "warning",
+                        "code": "low_confidence",
+                        "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
+                        "ts": now,
+                    }
+                )
+
+            elapsed = time.perf_counter() - loop_start
+            sleep_time = max(0.005, frame_budget - elapsed)
+            await asyncio.sleep(sleep_time)
 
     except asyncio.CancelledError:
         print("AI Processor stopped.")
+
+
 # ==========================================================
 # AUTH
 # ==========================================================
+
 
 @app.post("/api/auth/login", response_model=Token)
 async def login(
@@ -249,26 +386,20 @@ async def login(
         .first()
     )
 
-    if not user or not verify_password(
-        user_data.password,
-        user.hashed_password,
-    ):
+    if not user or not verify_password(user_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Username atau password salah",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
     if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User is not an admin",
+            detail="Akun ini tidak memiliki hak akses admin",
         )
 
-    access_token = create_access_token(
-        data={"sub": user.username}
-    )
-
+    access_token = create_access_token(data={"sub": user.username})
     return {
         "access_token": access_token,
         "token_type": "bearer",
@@ -276,16 +407,13 @@ async def login(
 
 
 # ==========================================================
-# GESTURE
+# GESTURE CATALOG & CRUD
 # ==========================================================
+
 
 @app.get("/api/gesture/available")
 async def get_available_gestures():
-    return {
-        "gestures": list(LABEL_MAP.values())
-        if LABEL_MAP
-        else []
-    }
+    return {"gestures": list(LABEL_MAP.values()) if LABEL_MAP else []}
 
 
 @app.get(
@@ -294,9 +422,7 @@ async def get_available_gestures():
 )
 async def get_gestures(
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
     return (
         db.query(models.Gesture)
@@ -305,9 +431,43 @@ async def get_gestures(
     )
 
 
-# ==========================================================
-# CREATE GESTURE
-# ==========================================================
+async def _save_uploaded_video(video: UploadFile) -> tuple[str, int]:
+    """Validasi dan simpan file video secara streaming chunk (hemat RAM)."""
+    extension = Path(video.filename or "").suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Format video tidak didukung (MP4/WebM/MOV/AVI)")
+
+    if video.content_type not in ALLOWED_MIME:
+        raise HTTPException(status_code=400, detail="Tipe MIME video tidak valid")
+
+    filename = f"{uuid.uuid4()}{extension}"
+    file_path = VIDEO_DIR / filename
+
+    file_size = 0
+    try:
+        with open(file_path, "wb") as buffer:
+            while True:
+                chunk = await video.read(1024 * 1024)  # 1 MB per chunk
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if file_size > MAX_VIDEO_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Video melebihi batas maksimal (20MB)",
+                    )
+                buffer.write(chunk)
+    except HTTPException:
+        if file_path.exists():
+            file_path.unlink()
+        raise
+    except Exception as e:
+        if file_path.exists():
+            file_path.unlink()
+        raise HTTPException(status_code=500, detail=f"Gagal menyimpan video: {str(e)}")
+
+    return filename, file_size
+
 
 @app.post(
     "/api/admin/gestures",
@@ -315,90 +475,34 @@ async def get_gestures(
 )
 async def create_gesture(
     name: str = Form(...),
+    label_model: Optional[str] = Form(None),
     video: UploadFile = File(...),
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
+    clean_name = name.strip()
     existing = (
         db.query(models.Gesture)
-        .filter(models.Gesture.name == name)
+        .filter(models.Gesture.name == clean_name)
         .first()
     )
-
     if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Gesture already exists",
-        )
+        raise HTTPException(status_code=400, detail="Gesture sudah terdaftar")
 
-    extension = (
-        Path(video.filename)
-        .suffix
-        .lower()
-    )
-
-    if extension not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            400,
-            "Unsupported video format",
-        )
-
-    if video.content_type not in ALLOWED_MIME:
-        raise HTTPException(
-            400,
-            "Invalid MIME type",
-        )
-
-    filename = f"{uuid.uuid4()}{extension}"
-    file_path = VIDEO_DIR / filename
-
-    # --- BACA FILE SECARA CHUNK (HEMAT RAM) ---
-    file_size = 0
-    try:
-        with open(file_path, "wb") as buffer:
-            while True:
-                chunk = await video.read(1024 * 1024)  # Baca per 1MB
-                if not chunk:
-                    break
-                file_size += len(chunk)
-                if file_size > MAX_VIDEO_SIZE:
-                    buffer.close()
-                    if file_path.exists():
-                        file_path.unlink()
-                    raise HTTPException(
-                        413,
-                        "Video melebihi batas maksimal (20MB)"
-                    )
-                buffer.write(chunk)
-    except Exception as e:
-        if file_path.exists():
-            file_path.unlink()
-        raise HTTPException(
-            500,
-            f"Gagal menyimpan video: {str(e)}"
-        )
+    filename, file_size = await _save_uploaded_video(video)
 
     gesture = models.Gesture(
-        name=name,
+        name=clean_name,
+        label_model=(label_model.strip() if label_model else clean_name),
         video_filename=filename,
     )
-
     db.add(gesture)
     db.commit()
     db.refresh(gesture)
 
-    print(
-        f"[UPLOAD] Saved: {filename} (Size: {file_size/1024/1024:.2f} MB)"
-    )
-
+    print(f"[UPLOAD] Saved: {filename} (Size: {file_size / 1024 / 1024:.2f} MB)")
     return gesture
 
-# ==========================================================
-# UPDATE GESTURE
-# ==========================================================
 
 @app.put(
     "/api/admin/gestures/{gesture_id}",
@@ -407,159 +511,79 @@ async def create_gesture(
 async def update_gesture(
     gesture_id: int,
     name: str = Form(...),
+    label_model: Optional[str] = Form(None),
     video: UploadFile | None = File(None),
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
     gesture = (
         db.query(models.Gesture)
         .filter(models.Gesture.id == gesture_id)
         .first()
     )
-
     if not gesture:
-        raise HTTPException(
-            404,
-            "Gesture not found",
-        )
+        raise HTTPException(status_code=404, detail="Gesture tidak ditemukan")
 
+    clean_name = name.strip()
     duplicate = (
         db.query(models.Gesture)
         .filter(
-            models.Gesture.name == name,
+            models.Gesture.name == clean_name,
             models.Gesture.id != gesture_id,
         )
         .first()
     )
-
     if duplicate:
-        raise HTTPException(
-            400,
-            "Gesture already exists",
-        )
+        raise HTTPException(status_code=400, detail="Nama gesture sudah digunakan")
 
-    gesture.name = name
+    gesture.name = clean_name
+    if label_model is not None:
+        gesture.label_model = label_model.strip() or clean_name
 
     if video is not None and video.filename:
-
-        extension = (
-            Path(video.filename)
-            .suffix
-            .lower()
-        )
-
-        if extension not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                400,
-                "Unsupported video format",
-            )
-
-        if video.content_type not in ALLOWED_MIME:
-            raise HTTPException(
-                400,
-                "Invalid MIME type",
-            )
-
-        if gesture.video_filename:
-
-            old_file = (
-                VIDEO_DIR /
-                gesture.video_filename
-            )
-
-            if old_file.exists():
-                old_file.unlink()
-
-        filename = f"{uuid.uuid4()}{extension}"
-        file_path = VIDEO_DIR / filename
-
-        # --- BACA FILE SECARA CHUNK (HEMAT RAM) ---
-        file_size = 0
-        try:
-            with open(file_path, "wb") as buffer:
-                while True:
-                    chunk = await video.read(1024 * 1024)  # Baca per 1MB
-                    if not chunk:
-                        break
-                    file_size += len(chunk)
-                    if file_size > MAX_VIDEO_SIZE:
-                        buffer.close()
-                        if file_path.exists():
-                            file_path.unlink()
-                        raise HTTPException(
-                            413,
-                            "Video melebihi batas maksimal"
-                        )
-                    buffer.write(chunk)
-        except Exception as e:
-            if file_path.exists():
-                file_path.unlink()
-            raise HTTPException(
-                500,
-                f"Gagal menyimpan video: {str(e)}"
-            )
-
+        old_filename = gesture.video_filename
+        filename, file_size = await _save_uploaded_video(video)
         gesture.video_filename = filename
 
-        print(
-            f"[UPDATE] Saved: {filename} (Size: {file_size/1024/1024:.2f} MB)"
-        )
+        if old_filename:
+            old_file = VIDEO_DIR / old_filename
+            if old_file.exists():
+                old_file.unlink()
+        print(f"[UPDATE] Saved: {filename} (Size: {file_size / 1024 / 1024:.2f} MB)")
 
     db.commit()
     db.refresh(gesture)
-
     return gesture
 
-# ==========================================================
-# DELETE GESTURE
-# ==========================================================
 
-@app.delete(
-    "/api/admin/gestures/{gesture_id}"
-)
+@app.delete("/api/admin/gestures/{gesture_id}")
 async def delete_gesture(
     gesture_id: int,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
     gesture = (
         db.query(models.Gesture)
         .filter(models.Gesture.id == gesture_id)
         .first()
     )
-
     if not gesture:
-        raise HTTPException(
-            404,
-            "Gesture not found",
-        )
+        raise HTTPException(status_code=404, detail="Gesture tidak ditemukan")
 
     if gesture.video_filename:
-
-        video_file = (
-            VIDEO_DIR /
-            gesture.video_filename
-        )
-
+        video_file = VIDEO_DIR / gesture.video_filename
         if video_file.exists():
             video_file.unlink()
 
     db.delete(gesture)
-
     db.commit()
+    return {"message": "Gesture deleted successfully"}
 
-    return {
-        "message": "Gesture deleted successfully"
-    }
+
 # ==========================================================
 # ACTIVITY LOGS
 # ==========================================================
+
 
 @app.get(
     "/api/admin/activity-logs",
@@ -568,11 +592,8 @@ async def delete_gesture(
 async def get_activity_logs(
     limit: int = 100,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
     return (
         db.query(models.ActivityLog)
         .order_by(models.ActivityLog.timestamp.desc())
@@ -585,52 +606,35 @@ async def get_activity_logs(
 async def delete_activity_log(
     log_id: int,
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
     log = (
         db.query(models.ActivityLog)
         .filter(models.ActivityLog.id == log_id)
         .first()
     )
-
     if not log:
-        raise HTTPException(
-            status_code=404,
-            detail="Log not found",
-        )
+        raise HTTPException(status_code=404, detail="Log tidak ditemukan")
 
     db.delete(log)
-
     db.commit()
-
-    return {
-        "message": "Log deleted successfully"
-    }
+    return {"message": "Log deleted successfully"}
 
 
 @app.delete("/api/admin/activity-logs")
 async def clear_all_logs(
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
     db.query(models.ActivityLog).delete()
-
     db.commit()
-
-    return {
-        "message": "All logs cleared"
-    }
+    return {"message": "All logs cleared"}
 
 
 # ==========================================================
-# STATISTICS
+# STATISTICS (TERMASUK FREKUENSI KATA UNTUK GRAFIK UC-08)
 # ==========================================================
+
 
 @app.get(
     "/api/admin/statistics",
@@ -638,220 +642,197 @@ async def clear_all_logs(
 )
 async def get_statistics(
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
-
-    total_gestures = (
-        db.query(models.ActivityLog)
-        .count()
-    )
-
+    total_gestures = db.query(models.ActivityLog).count()
     unique_gestures = (
-        db.query(models.ActivityLog.gesture_text)
-        .distinct()
-        .count()
+        db.query(models.ActivityLog.gesture_text).distinct().count()
     )
-
-    uptime = (
-        datetime.now() - _start_time
-    ).total_seconds() / 60
+    uptime_minutes = int((datetime.now() - _start_time).total_seconds() // 60)
 
     last_log = (
         db.query(models.ActivityLog)
-        .order_by(
-            models.ActivityLog.timestamp.desc()
-        )
+        .order_by(models.ActivityLog.timestamp.desc())
         .first()
     )
+    last_activity = last_log.timestamp if last_log else None
 
-    last_activity = (
-        last_log.timestamp
-        if last_log
-        else None
+    freq_rows = (
+        db.query(
+            models.ActivityLog.gesture_text,
+            func.count(models.ActivityLog.id).label("cnt"),
+        )
+        .group_by(models.ActivityLog.gesture_text)
+        .order_by(func.count(models.ActivityLog.id).desc())
+        .limit(10)
+        .all()
     )
+    top_gestures = [
+        GestureFrequencyItem(gesture=row[0], count=int(row[1]))
+        for row in freq_rows
+    ]
 
     return StatisticsResponse(
         total_gestures=total_gestures,
-        active_time_minutes=int(uptime),
+        active_time_minutes=uptime_minutes,
         unique_gestures=unique_gestures,
         last_activity=last_activity,
+        top_gestures=top_gestures,
     )
 
 
 # ==========================================================
-# SYSTEM STATUS
+# SYSTEM STATUS & REAL HARDWARE TELEMETRY (FR-10 / TC-TEL-01)
 # ==========================================================
+
 
 @app.get(
     "/api/admin/system-status",
     response_model=SystemStatusResponse,
 )
 async def get_system_status(
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
+    hw = await asyncio.to_thread(telemetry.get_hardware_telemetry)
+    db_ok, journal_mode = await asyncio.to_thread(database.check_database_health)
+    ai = get_ai_metrics()
 
-    is_online = _active_video_clients > 0
+    cam_open = camera.is_camera_open()
+    uptime_seconds = int((datetime.now() - _start_time).total_seconds())
+    system_mode = "active" if (_active_video_clients > 0 and cam_open) else "idle"
 
     return SystemStatusResponse(
-        camera_online=is_online,
-        device_connected=True,
-        last_seen=(
-            datetime.now()
-            if is_online
-            else None
-        ),
+        camera_online=cam_open,
+        device_connected=db_ok,
+        last_seen=datetime.now() if cam_open else None,
+        device_name=hw["device_name"],
+        platform=hw["platform"],
+        cpu_temp_c=hw["cpu_temp_c"],
+        cpu_percent=hw["cpu_percent"],
+        ram_percent=hw["ram_percent"],
+        ram_used_mb=hw["ram_used_mb"],
+        ram_total_mb=hw["ram_total_mb"],
+        uptime_seconds=uptime_seconds,
+        model_loaded=ai["model_loaded"],
+        database_online=db_ok,
+        database_journal_mode=journal_mode,
+        system_mode=system_mode,
+        idle_seconds=0.0,
+        standby_timeout_seconds=int(os.getenv("STANDBY_TIMEOUT_SECONDS", "60")),
+        last_wake_latency_ms=None,
+        active_clients=_active_video_clients,
+        fps=ai["fps"],
     )
 
 
 # ==========================================================
-# EXPORT CSV
+# EXPORT CSV (SAFE ESCAPING DENGAN MODUL CSV STANDAR)
 # ==========================================================
+
 
 @app.get("/api/admin/export")
 async def export_logs_csv(
     db: Session = Depends(database.get_db),
-    current_user: models.User = Depends(
-        get_current_admin_user
-    ),
+    current_user: models.User = Depends(get_current_admin_user),
 ):
+    logs = (
+        db.query(models.ActivityLog)
+        .order_by(models.ActivityLog.timestamp.desc())
+        .all()
+    )
 
-    logs = db.query(models.ActivityLog).all()
-
-    rows = [
-        "ID,Timestamp,Gesture,Confidence"
-    ]
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["ID", "Timestamp", "Gesture", "Confidence"])
 
     for log in logs:
+        ts = log.timestamp.strftime("%Y-%m-%d %H:%M:%S") if log.timestamp else ""
+        conf_str = f"{round(log.confidence * 100, 1)}%" if log.confidence is not None else ""
+        writer.writerow([log.id, ts, log.gesture_text, conf_str])
 
-        timestamp = (
-            log.timestamp.strftime(
-                "%Y-%m-%d %H:%M:%S"
-            )
-            if log.timestamp
-            else ""
-        )
-
-        rows.append(
-            f"{log.id},"
-            f"{timestamp},"
-            f"{log.gesture_text},"
-            f"{log.confidence}"
-        )
-
-    csv_content = "\n".join(rows)
-
+    output.seek(0)
     return StreamingResponse(
-        iter([csv_content]),
-        media_type="text/csv",
-        headers={
-            "Content-Disposition":
-            "attachment; filename=activity_logs.csv"
-        },
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=activity_logs.csv"},
     )
+
+
 # ==========================================================
-# WEBSOCKET - VIDEO STREAM
+# WEBSOCKET - VIDEO STREAM (EVENT-DRIVEN, SHARED JPEG)
 # ==========================================================
+
 
 @app.websocket("/ws/video")
 async def websocket_video(websocket: WebSocket):
-
-    global _active_video_clients
-    global _latest_frame
+    global _active_video_clients, _latest_jpeg
 
     await websocket.accept()
-
     async with _state_lock:
         _active_video_clients += 1
 
-    frame_interval = 1 / 15
-    last_send = 0
+    last_sent_seq = -1
 
     try:
-
         while True:
+            async with _frame_condition:
+                if _latest_frame_seq == last_sent_seq or _latest_jpeg is None:
+                    try:
+                        await asyncio.wait_for(_frame_condition.wait(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        continue
+                jpeg_data = _latest_jpeg
+                seq = _latest_frame_seq
 
-            now = time.time()
-
-            if (
-                now - last_send >= frame_interval
-                and _latest_frame is not None
-            ):
-
-                success, buffer = await asyncio.to_thread(
-                    cv2.imencode,
-                    ".jpg",
-                    _latest_frame,
-                    [cv2.IMWRITE_JPEG_QUALITY, 65],
-                )
-
-                if success:
-                    await websocket.send_bytes(
-                        buffer.tobytes()
-                    )
-
-                last_send = now
-
-            await asyncio.sleep(0.01)
+            if jpeg_data is not None and seq != last_sent_seq:
+                await websocket.send_bytes(jpeg_data)
+                last_sent_seq = seq
 
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
-
     finally:
-
         async with _state_lock:
             _active_video_clients = max(0, _active_video_clients - 1)
             if _active_video_clients == 0:
-                _latest_frame = None
-
+                _latest_jpeg = None
 
 
 # ==========================================================
-# WEBSOCKET - RESULT
+# WEBSOCKET - RESULT (MULTI-CLIENT BROADCAST)
 # ==========================================================
+
 
 @app.websocket("/ws/result")
 async def websocket_result(websocket: WebSocket):
-
-    global _last_sent_gloss
-
-    await websocket.accept()
-
+    await result_manager.connect(websocket)
     try:
-
+        await websocket.send_json(
+            {
+                "type": "connected",
+                "status": "ready",
+                "ts": time.time(),
+            }
+        )
+        # Keepalive loop untuk menerima pesan ping/perintah klien atau deteksi disconnect
         while True:
-
-            if (
-                _latest_result["gloss"]
-                != _last_sent_gloss
-            ):
-
-                await websocket.send_json(
-                    _latest_result
-                )
-
-                _last_sent_gloss = (
-                    _latest_result["gloss"]
-                )
-
-            await asyncio.sleep(0.1)
-
+            data = await websocket.receive_text()
+            if data == "ping":
+                await websocket.send_json({"type": "pong", "ts": time.time()})
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
+    finally:
+        await result_manager.disconnect(websocket)
 
 
 # ==========================================================
 # ROOT
 # ==========================================================
 
+
 @app.get("/")
 async def root():
-
     return {
         "message": "BRIDGECOM API",
         "status": "running",
-        "version": "1.0.0",
+        "version": "2.0.0",
     }

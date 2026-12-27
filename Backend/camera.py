@@ -75,40 +75,44 @@ def _postprocess_frame(frame: np.ndarray) -> np.ndarray:
 
 
 def _grabber_loop():
-    """Thread latar belakang yang terus menguras frame lama dan menyimpan 1 frame terbaru."""
+    """Thread latar belakang yang memiliki cap secara eksklusif (hindari C++ deadlock OpenCV)."""
     global _cap, _camera_open_flag, _latest_frame, _last_frame_ts, _last_error
 
-    while not _grabber_stop.is_set():
-        with _cap_lock:
-            cap = _cap
-
-        if cap is None or not cap.isOpened():
-            _camera_open_flag = False
-            time.sleep(0.05)
-            continue
-
-        ret, raw = cap.read()
-        if not ret or raw is None:
-            print("[camera] [WARN] Frame read gagal. Me-reset pointer kamera...")
+    try:
+        while not _grabber_stop.is_set():
             with _cap_lock:
-                _last_error = "Koneksi frame kamera terputus. Mencoba menyambung ulang..."
-                try:
-                    if _cap is not None:
-                        _cap.release()
-                except Exception:
-                    pass
-                _cap = None
-                _camera_open_flag = False
-            with _frame_lock:
-                _latest_frame = None
-            time.sleep(0.2)
-            continue
+                cap = _cap
 
-        processed = _postprocess_frame(raw)
+            if cap is None or not cap.isOpened():
+                _camera_open_flag = False
+                break
+
+            ret, raw = cap.read()
+            if _grabber_stop.is_set():
+                break
+
+            if not ret or raw is None:
+                print("[camera] [WARN] Frame read gagal. Me-reset pointer kamera...")
+                _last_error = "Koneksi frame kamera terputus. Mencoba menyambung ulang..."
+                break
+
+            processed = _postprocess_frame(raw)
+            with _frame_lock:
+                _latest_frame = processed
+                _last_frame_ts = time.time()
+            _last_error = None
+    finally:
+        # Hanya grabber thread yang memanggil cap.release() — aman dari race condition C++ FFmpeg
+        with _cap_lock:
+            if _cap is not None:
+                try:
+                    _cap.release()
+                except Exception as e:
+                    print(f"[camera] Error releasing camera: {e}")
+                _cap = None
+            _camera_open_flag = False
         with _frame_lock:
-            _latest_frame = processed
-            _last_frame_ts = time.time()
-        _last_error = None
+            _latest_frame = None
 
 
 def _ensure_grabber_running():
@@ -204,17 +208,13 @@ def init_camera():
 
 
 def release_camera():
-    global _cap, _camera_open_flag, _last_error, _latest_frame
+    global _camera_open_flag, _last_error, _latest_frame, _grabber_thread
     _grabber_stop.set()
-    with _cap_lock:
-        if _cap is not None:
-            try:
-                _cap.release()
-            except Exception as e:
-                print(f"[camera] Error releasing camera: {e}")
-            _cap = None
-        _camera_open_flag = False
-        _last_error = None
+    _camera_open_flag = False
+    _last_error = None
+    t = _grabber_thread
+    if t is not None and t.is_alive():
+        t.join(timeout=1.5)
     with _frame_lock:
         _latest_frame = None
 

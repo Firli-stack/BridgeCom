@@ -1,130 +1,420 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { KioskLayout } from "../components/layout/KioskLayout";
+
+const BUZZER_DURATION_OPTIONS = [100, 150, 250, 400, 600];
 
 export function TranslationPage({ onBack }) {
   const [cameraOn, setCameraOn] = useState(false);
-  const [isCameraLoading, setIsCameraLoading] = useState(true);
+  const [isCameraLoading, setIsCameraLoading] = useState(false);
+  const [wsStatus, setWsStatus] = useState("disconnected"); // disconnected | connecting | connected | reconnecting
+  const [systemMode, setSystemMode] = useState("idle"); // idle | active | standby
+  const [lastWakeMs, setLastWakeMs] = useState(null);
+
   const [currentWord, setCurrentWord] = useState("...");
   const [confidence, setConfidence] = useState(0);
-  
+  const [sentenceWords, setSentenceWords] = useState([]);
+  const [handDetected, setHandDetected] = useState(false);
+  const [fps, setFps] = useState(0);
+
+  // Notifikasi peringatan & indikator visual non-audio (FR-07 & FR-09)
+  const [cameraError, setCameraError] = useState("");
+  const [warningMsg, setWarningMsg] = useState("");
+  const [visualFlash, setVisualFlash] = useState(false);
+
+  // Kontrol Active Buzzer GPIO 18 (FR-07 / TC-BUZ-01..02)
+  const [buzzerConfig, setBuzzerConfig] = useState({
+    muted: false,
+    duration_ms: 150,
+    gpio_pin: 18,
+    hardware_mode: "simulation",
+  });
+  const [buzzerSaving, setBuzzerSaving] = useState(false);
+
   const canvasRef = useRef(null);
   const wsVideoRef = useRef(null);
   const wsResultRef = useRef(null);
-  
-  // REF buat tracking state terakhir tanpa kena stale closure di useEffect
-  const lastWordRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const flashTimerRef = useRef(null);
+  const warningTimerRef = useRef(null);
+  const lastSeqRef = useRef(0);
 
+  const triggerVisualFlash = useCallback(() => {
+    setVisualFlash(true);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setVisualFlash(false), 1800);
+  }, []);
+
+  const showTemporaryWarning = useCallback((msg) => {
+    setWarningMsg(msg);
+    if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+    warningTimerRef.current = setTimeout(() => setWarningMsg(""), 3000);
+  }, []);
+
+  // Ambil konfigurasi buzzer awal
   useEffect(() => {
-    if (!cameraOn) {
-      setCurrentWord("...");
-      setConfidence(0);
-      lastWordRef.current = null;
-      setIsCameraLoading(true);
-      
+    const loadBuzzerConfig = async () => {
+      try {
+        const res = await fetch("/api/buzzer/config");
+        if (res.ok) {
+          const data = await res.json();
+          setBuzzerConfig(data);
+        }
+      } catch (err) {
+        console.error("Gagal memuat konfigurasi buzzer:", err);
+      }
+    };
+    loadBuzzerConfig();
+  }, []);
+
+  const updateBuzzerConfig = async (patch) => {
+    setBuzzerSaving(true);
+    try {
+      const res = await fetch("/api/buzzer/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBuzzerConfig(data);
+      }
+    } catch (err) {
+      console.error("Gagal mengubah konfigurasi buzzer:", err);
+      showTemporaryWarning("Gagal memperbarui pengaturan buzzer.");
+    } finally {
+      setBuzzerSaving(false);
+    }
+  };
+
+  const handleTestBuzzer = async () => {
+    try {
+      const res = await fetch("/api/buzzer/test", { method: "POST" });
+      if (res.ok) {
+        triggerVisualFlash();
+      }
+    } catch (err) {
+      console.error("Gagal tes buzzer:", err);
+    }
+  };
+
+  // Kelola koneksi WebSocket Video & Result dengan auto-reconnect (TC-WS-01)
+  useEffect(() => {
+    let isActive = true;
+    let reconnectAttempt = 0;
+
+    const cleanupSockets = () => {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       if (wsVideoRef.current) {
+        wsVideoRef.current.onclose = null;
         wsVideoRef.current.close();
         wsVideoRef.current = null;
       }
       if (wsResultRef.current) {
+        wsResultRef.current.onclose = null;
         wsResultRef.current.close();
         wsResultRef.current = null;
       }
+    };
+
+    if (!cameraOn) {
+      cleanupSockets();
       return;
     }
 
-    setIsCameraLoading(true);
+    const wsProto = window.location.protocol === "https:" ? "wss" : "ws";
+    const wsBase = `${wsProto}://${window.location.host}`;
 
-    // 1. WebSocket untuk video stream
-    const wsVideo = new WebSocket(
-      `ws://${window.location.hostname}:8000/ws/video`);
-    wsVideo.binaryType = "arraybuffer";
-    wsVideoRef.current = wsVideo;
-
-    wsVideo.onopen = () => {
-      setIsCameraLoading(false);
+    const scheduleReconnect = () => {
+      if (!isActive) return;
+      reconnectAttempt += 1;
+      const delayMs = Math.min(5000, 1000 * Math.pow(1.5, reconnectAttempt - 1));
+      setWsStatus("reconnecting");
+      showTemporaryWarning(
+        `Koneksi WebSocket terputus. Menyambung ulang (${Math.round(delayMs / 1000)}d)...`
+      );
+      reconnectTimerRef.current = setTimeout(() => {
+        if (isActive) connectSockets();
+      }, delayMs);
     };
 
-    wsVideo.onmessage = (event) => {
-      const blob = new Blob([event.data], { type: "image/jpeg" });
-      const url = URL.createObjectURL(blob);
-      const img = new Image();
-      img.onload = () => {
-        const canvas = canvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        }
-        URL.revokeObjectURL(url);
+    const connectSockets = () => {
+      cleanupSockets();
+      if (!isActive) return;
+
+      // 1. WebSocket Video Stream
+      const wsVideo = new WebSocket(`${wsBase}/ws/video`);
+      wsVideo.binaryType = "arraybuffer";
+      wsVideoRef.current = wsVideo;
+
+      wsVideo.onopen = () => {
+        if (!isActive) return;
+        reconnectAttempt = 0;
+        setWsStatus("connected");
       };
-      img.src = url;
+
+      wsVideo.onmessage = (event) => {
+        if (!isActive) return;
+        const blob = new Blob([event.data], { type: "image/jpeg" });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          if (isActive && canvasRef.current) {
+            const ctx = canvasRef.current.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvasRef.current.width, canvasRef.current.height);
+            }
+            setIsCameraLoading(false);
+            setCameraError("");
+          }
+          URL.revokeObjectURL(url);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+      };
+
+      wsVideo.onerror = () => {
+        if (!isActive) return;
+        console.error("Video WebSocket error");
+      };
+
+      wsVideo.onclose = () => {
+        if (!isActive) return;
+        scheduleReconnect();
+      };
+
+      // 2. WebSocket Result & Status Events
+      const wsResult = new WebSocket(`${wsBase}/ws/result`);
+      wsResultRef.current = wsResult;
+
+      wsResult.onmessage = (event) => {
+        if (!isActive) return;
+        try {
+          const data = JSON.parse(event.data);
+
+          if (data.type === "connected") {
+            if (data.mode) setSystemMode(data.mode);
+            if (data.buzzer) setBuzzerConfig(data.buzzer);
+            return;
+          }
+
+          if (data.type === "buzzer_config" && data.config) {
+            setBuzzerConfig(data.config);
+            return;
+          }
+
+          if (data.type === "camera_error") {
+            setIsCameraLoading(false);
+            setCameraError(data.message || "Kamera tidak tersedia / gagal diakses.");
+            return;
+          }
+
+          if (data.type === "hand_status") {
+            setHandDetected(Boolean(data.hand_detected));
+            if (typeof data.fps === "number") setFps(data.fps);
+            return;
+          }
+
+          if (data.type === "standby_status") {
+            setSystemMode(data.mode || "active");
+            if (typeof data.wake_latency_ms === "number") {
+              setLastWakeMs(data.wake_latency_ms);
+            }
+            return;
+          }
+
+          if (data.type === "warning") {
+            showTemporaryWarning(data.message || "Gestur tidak dikenali.");
+            return;
+          }
+
+          if ((data.type === "gesture" || data.gloss) && data.gloss) {
+            if (data.seq && data.seq === lastSeqRef.current) return;
+            if (data.seq) lastSeqRef.current = data.seq;
+
+            setCurrentWord(data.gloss);
+            setConfidence(data.confidence ? Math.round(data.confidence * 100) : 0);
+            setSentenceWords((prev) => [...prev.slice(-24), data.gloss]);
+            triggerVisualFlash();
+          }
+        } catch (err) {
+          console.error("Gagal parsing pesan WS result:", err);
+        }
+      };
+
+      wsResult.onerror = () => {
+        if (!isActive) return;
+        console.error("Result WebSocket error");
+      };
     };
 
-    wsVideo.onerror = (err) => console.error("Video WebSocket error:", err);
-
-    // 2. WebSocket untuk hasil deteksi
-    const wsResult = new WebSocket(
-      `ws://${window.location.hostname}:8000/ws/result`);
-    wsResultRef.current = wsResult;
-
-    wsResult.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      
-      // FIX: Cek pakai ref, bukan state variable, untuk hindari stale closure
-      if (data.gloss && data.gloss !== lastWordRef.current) {
-        console.log("[FRONTEND] ✅ Update teks:", data.gloss);
-        lastWordRef.current = data.gloss;
-        setCurrentWord(data.gloss);
-        setConfidence(data.confidence ? Math.round(data.confidence * 100) : 0);
-      }
-    };
-
-    wsResult.onerror = (err) => console.error("Result WebSocket error:", err);
+    connectSockets();
 
     return () => {
-      if (wsVideoRef.current) wsVideoRef.current.close();
-      if (wsResultRef.current) wsResultRef.current.close();
+      isActive = false;
+      cleanupSockets();
     };
-  }, [cameraOn]);
+  }, [cameraOn, showTemporaryWarning, triggerVisualFlash]);
 
-  const handleCameraToggle = () => {
-    setCameraOn(!cameraOn);
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleCamera = () => {
+    setCameraOn((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsCameraLoading(true);
+        setCameraError("");
+        setWsStatus("connecting");
+      } else {
+        setWsStatus("disconnected");
+        setIsCameraLoading(false);
+        setSystemMode("idle");
+        setHandDetected(false);
+        setFps(0);
+        setCameraError("");
+        setWarningMsg("");
+      }
+      return next;
+    });
   };
+
+  const handleResetTranslation = () => {
+    setCurrentWord("...");
+    setConfidence(0);
+    setSentenceWords([]);
+    lastSeqRef.current = 0;
+  };
+
+  const wsBadge = {
+    connected: { text: "WebSocket Terhubung", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40", dot: "bg-emerald-400" },
+    connecting: { text: "Menyambungkan...", cls: "bg-blue-500/20 text-blue-300 border-blue-500/40", dot: "bg-blue-400 animate-pulse" },
+    reconnecting: { text: "Menyambung Ulang...", cls: "bg-amber-500/20 text-amber-300 border-amber-500/40", dot: "bg-amber-400 animate-pulse" },
+    disconnected: { text: "WebSocket Nonaktif", cls: "bg-slate-700/60 text-slate-400 border-slate-600", dot: "bg-slate-500" },
+  }[wsStatus];
 
   return (
     <KioskLayout>
-      <header className="h-12 bg-slate-900 border-b border-slate-700 flex items-center justify-between px-4 shrink-0">
-        <h1 className="text-lg font-bold text-blue-400">
-          BRIDGECOM - Translation Mode
-        </h1>
-        <button
-          onClick={onBack}
-          className="text-xs text-slate-400 hover:text-white transition-colors"
-        >
-          ← Kembali ke Beranda
-        </button>
+      {/* ── TOP HEADER ── */}
+      <header className="min-h-12 py-2 bg-slate-900 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2 px-4 shrink-0">
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-base sm:text-lg font-bold text-blue-400">
+            BRIDGECOM - Translation Mode
+          </h1>
+
+          {/* Status Konektivitas WebSocket */}
+          <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${wsBadge.cls}`}>
+            <span className={`w-2 h-2 rounded-full ${wsBadge.dot}`} />
+            {wsBadge.text}
+          </span>
+
+          {/* Status Smart Standby */}
+          {cameraOn && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+                systemMode === "standby"
+                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                  : "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
+              }`}
+            >
+              {systemMode === "standby"
+                ? "Smart Standby (Hemat Daya)"
+                : `Mode Aktif${lastWakeMs ? ` • Wake ${lastWakeMs}ms` : ""}`}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Kontrol Active Buzzer GPIO 18 (FR-07 / TC-BUZ-01..02) */}
+          <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1">
+            <button
+              type="button"
+              disabled={buzzerSaving}
+              onClick={() => updateBuzzerConfig({ muted: !buzzerConfig.muted })}
+              className={`text-xs font-semibold px-2.5 py-1 rounded-md transition-colors ${
+                buzzerConfig.muted
+                  ? "bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30"
+                  : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30"
+              }`}
+              title={`Active Buzzer GPIO ${buzzerConfig.gpio_pin} (${buzzerConfig.hardware_mode})`}
+            >
+              {buzzerConfig.muted ? "🔇 Buzzer Mute" : "🔊 Buzzer Aktif"}
+            </button>
+
+            <select
+              aria-label="Durasi bunyi buzzer"
+              disabled={buzzerSaving}
+              value={buzzerConfig.duration_ms}
+              onChange={(e) => updateBuzzerConfig({ duration_ms: Number(e.target.value) })}
+              className="bg-slate-900 text-slate-200 text-xs border border-slate-600 rounded px-1.5 py-1 outline-none"
+            >
+              {BUZZER_DURATION_OPTIONS.map((ms) => (
+                <option key={ms} value={ms}>
+                  {ms} ms
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              disabled={buzzerSaving}
+              onClick={handleTestBuzzer}
+              className="text-xs text-slate-300 hover:text-white bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded transition-colors"
+            >
+              Tes
+            </button>
+          </div>
+
+          <button
+            onClick={onBack}
+            className="text-xs text-slate-400 hover:text-white transition-colors px-2 py-1"
+          >
+            ← Kembali ke Beranda
+          </button>
+        </div>
       </header>
 
+      {/* ── MAIN CONTENT ── */}
       <main className="flex-1 p-3 sm:p-4 flex flex-col md:flex-row gap-4 overflow-y-auto md:overflow-hidden min-h-0">
-        <section className="flex-1 bg-slate-800 rounded-xl flex flex-col border border-slate-600 min-w-0 min-h-[320px] md:min-h-0">
-          <div className="p-3 border-b border-slate-700 flex items-center justify-between">
+        {/* PANEL KAMERA */}
+        <section className="flex-1 bg-slate-800 rounded-xl flex flex-col border border-slate-600 min-w-0 min-h-[340px] md:min-h-0">
+          <div className="p-3 border-b border-slate-700 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-200">Camera Control</h2>
+              {cameraOn && fps > 0 && (
+                <span className="text-xs font-mono bg-slate-900 text-cyan-300 px-2 py-0.5 rounded border border-slate-700">
+                  {fps} FPS
+                </span>
+              )}
+            </div>
 
-            <h2 className="text-sm font-semibold text-slate-300">
-              Camera Control
-            </h2>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                className="sr-only peer"
-                checked={cameraOn}
-                onChange={handleCameraToggle}
-              />
-              <div className="w-14 h-7 bg-slate-600 rounded-full peer peer-checked:bg-green-500 transition-all duration-300"></div>
-              <div
-                className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ${
-                  cameraOn ? "translate-x-7" : ""
-                }`}
-              />
-            </label>
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs text-slate-400">
+                {cameraOn ? "Kamera Aktif" : "Kamera Nonaktif"}
+              </span>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  checked={cameraOn}
+                  onChange={handleToggleCamera}
+                />
+                <div className="w-14 h-7 bg-slate-600 rounded-full peer peer-checked:bg-green-500 transition-all duration-300" />
+                <div
+                  className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ${
+                    cameraOn ? "translate-x-7" : ""
+                  }`}
+                />
+              </label>
+            </div>
           </div>
 
           <div className="flex-1 flex items-center justify-center bg-black p-2 relative overflow-hidden">
@@ -132,63 +422,181 @@ export function TranslationPage({ onBack }) {
               ref={canvasRef}
               width={640}
               height={480}
-              className={`max-w-full max-h-full rounded-lg transition-opacity duration-500 ${
-                cameraOn && !isCameraLoading ? "opacity-100" : "opacity-0 absolute"
+              className={`max-w-full max-h-full rounded-lg transition-opacity duration-300 ${
+                cameraOn && !isCameraLoading && !cameraError ? "opacity-100" : "opacity-0 absolute"
               }`}
             />
 
-            {cameraOn && isCameraLoading && (
-              <div className="text-center flex flex-col items-center justify-center gap-3">
-                <div className="w-10 h-10 border-4 border-blue-400/20 border-t-blue-400 rounded-full animate-spin"></div>
+            {/* Banner Peringatan Non-Blocking (FR-09) */}
+            {warningMsg && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-amber-500/95 text-slate-950 text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-lg">
+                ⚠️ {warningMsg}
+              </div>
+            )}
+
+            {/* Loading Kamera */}
+            {cameraOn && isCameraLoading && !cameraError && (
+              <div className="text-center flex flex-col items-center justify-center gap-3 z-10">
+                <div className="w-10 h-10 border-4 border-blue-400/20 border-t-blue-400 rounded-full animate-spin" />
                 <div>
                   <p className="text-blue-400 text-base font-semibold animate-pulse">
                     Menyiapkan Sensor Kamera...
                   </p>
-                  <p className="text-slate-500 text-xs mt-1">
-                    Memuat model AI deteksi gestur tangan
+                  <p className="text-slate-400 text-xs mt-1">
+                    Menghubungkan aliran video & modul deteksi gestur tangan
                   </p>
                 </div>
               </div>
             )}
 
+            {/* Error Kamera Gagal Diakses (UC-01 / FR-09) */}
+            {cameraOn && cameraError && (
+              <div className="text-center max-w-md px-5 py-4 rounded-xl bg-rose-950/80 border border-rose-500/50 z-10">
+                <p className="text-rose-300 text-base font-bold mb-1">
+                  Kamera Tidak Tersedia / Gagal Diakses
+                </p>
+                <p className="text-rose-200/80 text-xs leading-relaxed">
+                  {cameraError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleCamera();
+                    setTimeout(() => {
+                      setIsCameraLoading(true);
+                      setCameraError("");
+                      setWsStatus("connecting");
+                      setCameraOn(true);
+                    }, 150);
+                  }}
+                  className="mt-3 text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 rounded-lg transition-colors"
+                >
+                  Coba Hubungkan Ulang
+                </button>
+              </div>
+            )}
+
+            {/* Kamera Nonaktif */}
             {!cameraOn && (
               <div className="text-center">
-                <p className="text-slate-400 text-lg font-semibold">
-                  Kamera Nonaktif
-                </p>
-                <p className="text-slate-600 text-sm mt-2">
-                  Aktifkan kamera untuk memulai translasi
+                <p className="text-slate-300 text-lg font-semibold">Kamera Nonaktif</p>
+                <p className="text-slate-500 text-sm mt-2">
+                  Aktifkan tombol kamera di kanan atas untuk memulai penerjemahan BISINDO
                 </p>
               </div>
             )}
           </div>
+
+          {/* Footer Status Tangan (UC-03 / Gambar 10) */}
+          <div className="px-3 py-2 border-t border-slate-700 bg-slate-900/60 flex items-center justify-between text-xs">
+            <span
+              className={`inline-flex items-center gap-1.5 font-medium ${
+                !cameraOn
+                  ? "text-slate-500"
+                  : systemMode === "standby"
+                  ? "text-amber-300"
+                  : handDetected
+                  ? "text-emerald-400"
+                  : "text-rose-400"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  !cameraOn
+                    ? "bg-slate-600"
+                    : systemMode === "standby"
+                    ? "bg-amber-400"
+                    : handDetected
+                    ? "bg-emerald-400"
+                    : "bg-rose-400"
+                }`}
+              />
+              {!cameraOn
+                ? "Menunggu aktivasi kamera"
+                : systemMode === "standby"
+                ? "Mode Smart Standby aktif — tampilkan tangan untuk bangun"
+                : handDetected
+                ? "Tangan Terdeteksi"
+                : "Tangan Tidak Terdeteksi"}
+            </span>
+            <span className="text-slate-500">Standar: BISINDO</span>
+          </div>
         </section>
 
-        <aside className="w-full md:w-80 bg-slate-800 rounded-xl flex flex-col border border-slate-600 shrink-0">
-          <div className="p-3 border-b border-slate-700">
-
-            <h2 className="text-sm font-semibold text-slate-300">
-              Terjemahan
-            </h2>
+        {/* PANEL HASIL TERJEMAHAN */}
+        <aside className="w-full md:w-96 bg-slate-800 rounded-xl flex flex-col border border-slate-600 shrink-0">
+          <div className="p-3 border-b border-slate-700 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-200">Terjemahan</h2>
+            <button
+              type="button"
+              onClick={handleResetTranslation}
+              className="text-xs font-medium text-slate-300 hover:text-white bg-slate-700 hover:bg-slate-600 px-2.5 py-1 rounded-md transition-colors"
+            >
+              Reset
+            </button>
           </div>
 
-          <div className="flex-1 p-4 overflow-y-auto flex flex-col items-center justify-center">
-            <div className="text-center w-full">
-              <p className="text-4xl font-bold text-white mb-2 break-words">
+          <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-4">
+            {/* Indikator Visual Konfirmasi Non-Audio (FR-07 / TC-BUZ-01) */}
+            <div
+              className={`rounded-xl border p-4 text-center transition-all duration-300 ${
+                visualFlash
+                  ? "bg-emerald-500/20 border-emerald-400 shadow-[0_0_25px_rgba(16,185,129,0.35)] scale-[1.01]"
+                  : "bg-slate-900/70 border-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400 mb-2">
+                <span>Kata Terdeteksi</span>
+                {visualFlash ? (
+                  <span className="text-emerald-300 font-bold">
+                    ✓ Konfirmasi Visual {buzzerConfig.muted ? "(Senyap)" : "(+Buzzer)"}
+                  </span>
+                ) : (
+                  <span>
+                    {confidence > 0 ? `Keyakinan ${confidence}%` : "Menunggu"}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-4xl font-extrabold text-white my-2 break-words">
                 {currentWord}
               </p>
+
               {cameraOn && currentWord !== "..." && (
-                <p className="text-sm text-green-400 font-semibold">
-                  Akurasi: {confidence}%
-                </p>
+                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden mt-3">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{ width: `${Math.min(100, confidence)}%` }}
+                  />
+                </div>
               )}
             </div>
 
-            <p className="text-xs text-slate-500 mt-4 text-center">
-              {cameraOn 
-                ? "Mendeteksi gestur tangan secara real-time..." 
-                : "Menunggu input gesture..."}
-            </p>
+            {/* Panel Hasil Rangkaian Kata (Wireframe Gambar 10) */}
+            <div className="flex-1 bg-slate-900/70 border border-slate-700 rounded-xl p-4 flex flex-col min-h-[140px]">
+              <span className="text-[11px] uppercase tracking-wider text-slate-400 mb-2">
+                Hasil Rangkaian Kata ({sentenceWords.length})
+              </span>
+
+              {sentenceWords.length === 0 ? (
+                <p className="text-sm text-slate-500 my-auto text-center">
+                  {cameraOn
+                    ? "Peragakan gestur BISINDO di depan kamera (jarak 1–2 meter)..."
+                    : "Aktifkan kamera untuk mulai merangkai terjemahan."}
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2 content-start">
+                  {sentenceWords.map((word, idx) => (
+                    <span
+                      key={`${word}-${idx}`}
+                      className="px-3 py-1.5 rounded-lg bg-blue-500/20 border border-blue-400/30 text-blue-100 text-base font-semibold"
+                    >
+                      {word}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </aside>
       </main>

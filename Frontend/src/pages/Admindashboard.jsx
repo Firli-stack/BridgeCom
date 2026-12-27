@@ -90,16 +90,39 @@ export function Admindashboard({ onLogout }) {
   const [stats, setStats] = useState({
     total_gestures: 0,
     active_time_minutes: 0,
-    unique_gestures: 0
+    unique_gestures: 0,
+    top_gestures: [],
   });
 
   const [systemStatus, setSystemStatus] = useState({
     camera_online: false,
-    device_connected: false
+    device_connected: false,
+    device_name: "Raspberry Pi 4 Edge Gateway",
+    platform: "-",
+    cpu_temp_c: null,
+    cpu_percent: 0,
+    ram_percent: 0,
+    ram_used_mb: 0,
+    ram_total_mb: 0,
+    uptime_seconds: 0,
+    model_loaded: false,
+    database_online: false,
+    database_journal_mode: "-",
+    system_mode: "idle",
+    idle_seconds: 0,
+    standby_timeout_seconds: 60,
+    last_wake_latency_ms: null,
+    active_clients: 0,
+    fps: 0,
+    buzzer_muted: false,
+    buzzer_duration_ms: 150,
+    buzzer_hardware_mode: "simulation",
   });
+  const [telemetryError, setTelemetryError] = useState(false);
+  const [buzzerSaving, setBuzzerSaving] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [showClearLogModal, setShowClearLogModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
@@ -178,9 +201,47 @@ export function Admindashboard({ onLogout }) {
       if (res.ok) {
         const data = await res.json();
         setSystemStatus(data);
+        setTelemetryError(false);
+      } else if (res.status === 401 || res.status === 403) {
+        onLogout();
+      } else {
+        setTelemetryError(true);
       }
     } catch (error) {
       console.error("Error fetch system status:", error);
+      setTelemetryError(true);
+    }
+  };
+
+  const handleUpdateBuzzer = async (patch) => {
+    setBuzzerSaving(true);
+    try {
+      const res = await fetch(`${API_URL}/api/buzzer/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setSystemStatus((prev) => ({
+          ...prev,
+          buzzer_muted: updated.muted,
+          buzzer_duration_ms: updated.duration_ms,
+          buzzer_hardware_mode: updated.hardware_mode,
+        }));
+      }
+    } catch (error) {
+      console.error("Gagal update buzzer:", error);
+    } finally {
+      setBuzzerSaving(false);
+    }
+  };
+
+  const handleTestBuzzer = async () => {
+    try {
+      await fetch(`${API_URL}/api/buzzer/test`, { method: "POST" });
+    } catch (error) {
+      console.error("Gagal tes buzzer:", error);
     }
   };
 
@@ -209,31 +270,26 @@ export function Admindashboard({ onLogout }) {
     return () => clearInterval(interval);
   }, []);
 
-  const handleHapusLog = async () => {
-    if (confirmClear) {
-      try {
-        const res = await fetch(`${API_URL}/api/admin/activity-logs`, {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${getToken()}`
-          }
-        });
-
-        if (res.ok) {
-          setLogs([]);
-          fetchStats();
+  const handleConfirmClearLogs = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/admin/activity-logs`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${getToken()}`
         }
-      } catch (error) {
-        console.error(error);
+      });
+
+      if (res.ok) {
+        setLogs([]);
+        fetchStats();
+      } else {
+        alert("Gagal menghapus log aktivitas.");
       }
-
-      setConfirmClear(false);
-    } else {
-      setConfirmClear(true);
-
-      setTimeout(() => {
-        setConfirmClear(false);
-      }, 3000);
+    } catch (error) {
+      console.error(error);
+      alert("Gagal menghapus log aktivitas.");
+    } finally {
+      setShowClearLogModal(false);
     }
   };
 
@@ -414,161 +470,131 @@ export function Admindashboard({ onLogout }) {
     ).padStart(2, "0")}`;
   };
 
-  const DashboardPage = () => (
+  const formatConfidence = (conf) => {
+    if (conf === null || conf === undefined || isNaN(Number(conf))) return "-";
+    const pct = Number(conf) <= 1 ? Math.round(Number(conf) * 100) : Math.round(Number(conf));
+    return `${pct}%`;
+  };
+
+  const renderDashboardPage = () => {
+    const topGestures = stats.top_gestures || [];
+    const maxFreq = topGestures.length > 0 ? Math.max(...topGestures.map((g) => g.count), 1) : 1;
+    const cpuTempHigh = systemStatus.cpu_temp_c !== null && systemStatus.cpu_temp_c >= 70;
+    const modeLabel = {
+      active: "Aktif",
+      standby: "Smart Standby",
+      idle: "Idle",
+    }[systemStatus.system_mode] || "Idle";
+
+    return (
     <div className="page-container">
       <div className="page-heading">
         <div>
           <h1>Dashboard Overview</h1>
-          <p>Monitor sistem BridgeCom secara real-time</p>
+          <p>
+            Monitor sistem BridgeCom secara real-time • {systemStatus.device_name} ({systemStatus.platform})
+          </p>
         </div>
 
         <div className="system-online-indicator">
           <span
             className={
-              systemStatus.camera_online &&
-              systemStatus.device_connected
+              !telemetryError && systemStatus.device_connected
                 ? "online-dot"
                 : "offline-dot"
             }
           />
-
-          System{" "}
-          {systemStatus.camera_online &&
-          systemStatus.device_connected
-            ? "Online"
-            : "Offline"}
+          {telemetryError
+            ? "Perangkat Terputus / Data Tidak Tersedia"
+            : systemStatus.device_connected
+            ? `System Online (${modeLabel})`
+            : "System Offline"}
         </div>
       </div>
 
+      {telemetryError && (
+        <div className="telemetry-error-banner">
+          ⚠️ Perangkat Terputus / Data Tidak Tersedia — gagal mengambil data telemetri dari server backend.
+        </div>
+      )}
+
+      {/* BARIS 1: RINGKASAN PENGGUNAAN & TELEMETRI PERANGKAT KERAS RIIL (FR-10 / UC-05) */}
       <div className="stats-grid">
-        <div className="stat-card blue-card">
+        <div className="stat-card">
           <div className="stat-info">
-            <span className="stat-label">
-              Total Gesture Terdeteksi
-            </span>
-
+            <span className="stat-label">Total Gesture Terdeteksi</span>
             <strong>{stats.total_gestures}</strong>
-
-            <small>Total gesture yang dikenali</small>
+            <small>{stats.unique_gestures} jenis kata unik</small>
           </div>
-
-          <div className="stat-icon">
-            <HandIcon />
-          </div>
+          <div className="stat-icon"><HandIcon /></div>
         </div>
 
-        <div className="stat-card green-card">
+        <div className="stat-card">
           <div className="stat-info">
-            <span className="stat-label">
-              Waktu Aktif Sistem
-            </span>
-
+            <span className="stat-label">Waktu Aktif Sistem</span>
             <strong>{stats.active_time_minutes}</strong>
-
-            <small>Menit</small>
+            <small>Menit (Uptime)</small>
           </div>
-
-          <div className="stat-icon">
-            <ClockIcon />
-          </div>
+          <div className="stat-icon"><ClockIcon /></div>
         </div>
 
-        <div className="stat-card purple-card">
+        <div className="stat-card">
           <div className="stat-info">
-            <span className="stat-label">
-              Gesture Unik
-            </span>
-
-            <strong>{stats.unique_gestures}</strong>
-
-            <small>Jenis gesture berbeda</small>
+            <span className="stat-label">Suhu CPU & Beban</span>
+            <strong className={cpuTempHigh ? "text-offline" : ""}>
+              {systemStatus.cpu_temp_c !== null ? `${systemStatus.cpu_temp_c}°C` : "N/A"}
+            </strong>
+            <small>CPU Load: {systemStatus.cpu_percent}%</small>
           </div>
-
-          <div className="stat-icon">
-            <HandIcon />
-          </div>
+          <div className="stat-icon">🌡️</div>
         </div>
 
-        <div className="stat-card yellow-card">
+        <div className="stat-card">
           <div className="stat-info">
-            <span className="stat-label">
-              Status Kamera
-            </span>
+            <span className="stat-label">Utilisasi RAM</span>
+            <strong>{systemStatus.ram_percent}%</strong>
+            <small>
+              {Math.round(systemStatus.ram_used_mb)} / {Math.round(systemStatus.ram_total_mb)} MB
+            </small>
+          </div>
+          <div className="stat-icon">💾</div>
+        </div>
 
-            <strong
-              className={
-                systemStatus.camera_online
-                  ? "text-online"
-                  : "text-offline"
-              }
-            >
+        <div className="stat-card">
+          <div className="stat-info">
+            <span className="stat-label">Mode Edge & Kamera</span>
+            <strong className={systemStatus.camera_online ? "text-online" : "text-offline"}>
+              {systemStatus.camera_online ? modeLabel : "Kamera Off"}
+            </strong>
+            <small>
               {systemStatus.camera_online
-                ? "Online"
-                : "Offline"}
-            </strong>
-
-            <small>Kamera sistem</small>
+                ? `${systemStatus.fps} FPS • ${systemStatus.active_clients} klien`
+                : "Menunggu sesi kamera"}
+            </small>
           </div>
-
-          <div className="stat-icon">
-            📷
-          </div>
-        </div>
-
-        <div className="stat-card cyan-card">
-          <div className="stat-info">
-            <span className="stat-label">
-              Perangkat
-            </span>
-
-            <strong
-              className={
-                systemStatus.device_connected
-                  ? "text-online"
-                  : "text-offline"
-              }
-            >
-              {systemStatus.device_connected
-                ? "Terhubung"
-                : "Terputus"}
-            </strong>
-
-            <small>Device BridgeCom</small>
-          </div>
-
-          <div className="stat-icon">
-            🖥️
-          </div>
+          <div className="stat-icon">📷</div>
         </div>
       </div>
 
       <div className="dashboard-content-grid">
+        {/* LOG AKTIVITAS TERBARU (UC-06 / UC-07 / Gambar 12) */}
         <div className="content-card log-card">
           <div className="card-header">
             <h2>Log Aktivitas Terbaru</h2>
 
             <div className="card-actions">
-              <button
-                className="export-button"
-                onClick={handleExportCSV}
-              >
+              <button className="export-button" onClick={handleExportCSV}>
                 <DownloadIcon />
                 Export CSV
               </button>
 
               <button
-                className={
-                  confirmClear
-                    ? "delete-all-button confirm"
-                    : "delete-all-button"
-                }
-                onClick={handleHapusLog}
+                className="delete-all-button"
+                disabled={logs.length === 0}
+                onClick={() => setShowClearLogModal(true)}
               >
                 <TrashIcon />
-
-                {confirmClear
-                  ? "Yakin hapus?"
-                  : "Hapus Semua"}
+                Hapus Semua
               </button>
             </div>
           </div>
@@ -579,6 +605,7 @@ export function Admindashboard({ onLogout }) {
                 <tr>
                   <th>Waktu</th>
                   <th>Aktivitas</th>
+                  <th>Confidence</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
@@ -586,35 +613,29 @@ export function Admindashboard({ onLogout }) {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="3" className="empty-table">
-                      Memuat data...
-                    </td>
+                    <td colSpan="4" className="empty-table">Memuat data...</td>
                   </tr>
                 ) : logs.length === 0 ? (
                   <tr>
-                    <td colSpan="3" className="empty-table">
-                      Belum ada log aktivitas.
+                    <td colSpan="4" className="empty-table">
+                      Belum ada aktivitas terjemahan tercatat.
                     </td>
                   </tr>
                 ) : (
                   logs.map((item) => (
                     <tr key={item.id}>
-                      <td className="time-cell">
-                        {formatTime(item.timestamp)}
-                      </td>
-
+                      <td className="time-cell">{formatTime(item.timestamp)}</td>
                       <td>
-                        <span className="gesture-badge">
-                          {item.gesture_text}
-                        </span>
+                        <span className="gesture-badge">{item.gesture_text}</span>
                       </td>
-
+                      <td>
+                        <span className="conf-badge">{formatConfidence(item.confidence)}</span>
+                      </td>
                       <td>
                         <button
                           className="small-delete-button"
-                          onClick={() =>
-                            handleDeleteLog(item.id)
-                          }
+                          title="Hapus log ini"
+                          onClick={() => handleDeleteLog(item.id)}
                         >
                           <TrashIcon />
                         </button>
@@ -627,70 +648,131 @@ export function Admindashboard({ onLogout }) {
           </div>
         </div>
 
+        {/* STATUS SISTEM RIIL + KONTROL BUZZER (FR-04, FR-07, FR-10) */}
         <div className="content-card status-card">
-          <h2>Status System</h2>
+          <h2>Status System & Hardware</h2>
 
           <div className="status-list">
             <div className="status-item">
-              <span>Kamera</span>
-
-              <strong
-                className={
-                  systemStatus.camera_online
-                    ? "status-online"
-                    : "status-offline"
-                }
-              >
-                {systemStatus.camera_online
-                  ? "Online"
-                  : "Offline"}
-
+              <span>Kamera USB</span>
+              <strong className={systemStatus.camera_online ? "status-online" : "status-offline"}>
+                {systemStatus.camera_online ? "Online" : "Offline"}
                 <i />
               </strong>
             </div>
 
             <div className="status-item">
-              <span>Perangkat</span>
+              <span>Perangkat Edge</span>
+              <strong className={!telemetryError && systemStatus.device_connected ? "status-online" : "status-offline"}>
+                {!telemetryError && systemStatus.device_connected ? "Terhubung" : "Terputus"}
+                <i />
+              </strong>
+            </div>
 
-              <strong
-                className={
-                  systemStatus.device_connected
-                    ? "status-online"
-                    : "status-offline"
-                }
-              >
-                {systemStatus.device_connected
-                  ? "Terhubung"
+            <div className="status-item">
+              <span>Model AI (TFLite)</span>
+              <strong className={systemStatus.model_loaded ? "status-online" : "status-offline"}>
+                {systemStatus.model_loaded ? "Aktif" : "Tidak Aktif"}
+                <i />
+              </strong>
+            </div>
+
+            <div className="status-item">
+              <span>Database SQLite</span>
+              <strong className={systemStatus.database_online ? "status-online" : "status-offline"}>
+                {systemStatus.database_online
+                  ? `Terkoneksi (${systemStatus.database_journal_mode})`
                   : "Terputus"}
-
                 <i />
               </strong>
             </div>
 
             <div className="status-item">
-              <span>Model AI</span>
-
+              <span>Smart Standby ({systemStatus.standby_timeout_seconds}s)</span>
               <strong className="status-online">
-                Aktif
-                <i />
-              </strong>
-            </div>
-
-            <div className="status-item">
-              <span>Database</span>
-
-              <strong className="status-online">
-                Terkoneksi
+                {modeLabel}
+                {systemStatus.last_wake_latency_ms !== null
+                  ? ` (${systemStatus.last_wake_latency_ms}ms)`
+                  : ""}
                 <i />
               </strong>
             </div>
           </div>
+
+          {/* KONTROL ACTIVE BUZZER GPIO 18 DI DASHBOARD ADMIN (FR-07) */}
+          <div className="buzzer-panel">
+            <div className="buzzer-panel-header">
+              <span>Active Buzzer (GPIO 18)</span>
+              <small>{systemStatus.buzzer_hardware_mode}</small>
+            </div>
+            <div className="buzzer-controls-row">
+              <button
+                type="button"
+                disabled={buzzerSaving}
+                className={systemStatus.buzzer_muted ? "buzzer-btn muted" : "buzzer-btn active"}
+                onClick={() => handleUpdateBuzzer({ muted: !systemStatus.buzzer_muted })}
+              >
+                {systemStatus.buzzer_muted ? "🔇 Mute" : "🔊 Aktif"}
+              </button>
+
+              <select
+                aria-label="Durasi bunyi buzzer admin"
+                disabled={buzzerSaving}
+                value={systemStatus.buzzer_duration_ms}
+                onChange={(e) => handleUpdateBuzzer({ duration_ms: Number(e.target.value) })}
+                className="buzzer-select"
+              >
+                {[100, 150, 250, 400, 600].map((ms) => (
+                  <option key={ms} value={ms}>{ms} ms</option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={buzzerSaving}
+                className="buzzer-test-btn"
+                onClick={handleTestBuzzer}
+              >
+                Tes
+              </button>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-  );
 
-  const GesturePage = () => (
+      {/* GRAFIK STATISTIK FREKUENSI KATA (FR-12 / UC-08) */}
+      <div className="content-card chart-card">
+        <div className="card-header">
+          <h2>Statistik Frekuensi Kata Terdeteksi</h2>
+          <span className="gesture-total">Top {topGestures.length} Kosakata</span>
+        </div>
+
+        {topGestures.length === 0 ? (
+          <div className="empty-table">
+            Data analitik belum mencukupi.
+          </div>
+        ) : (
+          <div className="freq-chart-list">
+            {topGestures.map((item) => {
+              const widthPct = Math.max(6, Math.round((item.count / maxFreq) * 100));
+              return (
+                <div key={item.gesture} className="freq-bar-row">
+                  <span className="freq-label">{item.gesture}</span>
+                  <div className="freq-track">
+                    <div className="freq-fill" style={{ width: `${widthPct}%` }} />
+                  </div>
+                  <strong className="freq-count">{item.count}×</strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+    );
+  };
+
+  const renderGesturePage = () => (
     <div className="page-container">
       <div className="page-heading">
         <div>
@@ -1286,6 +1368,154 @@ export function Admindashboard({ onLogout }) {
           background: currentColor;
         }
 
+        .telemetry-error-banner {
+          margin-bottom: 18px;
+          padding: 12px 18px;
+          border-radius: 14px;
+          background: rgba(239, 68, 68, 0.16);
+          border: 1px solid rgba(220, 38, 38, 0.35);
+          color: #991b1b;
+          font-size: 13px;
+          font-weight: 600;
+        }
+
+        .conf-badge {
+          display: inline-block;
+          padding: 4px 10px;
+          border-radius: 14px;
+          background: rgba(16, 185, 129, 0.14);
+          color: #047857;
+          font-weight: 700;
+          font-size: 12px;
+        }
+
+        .buzzer-panel {
+          margin-top: 18px;
+          padding: 14px;
+          border-radius: 14px;
+          background: rgba(255, 255, 255, 0.72);
+          border: 1px solid rgba(0, 93, 255, 0.14);
+        }
+
+        .buzzer-panel-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 10px;
+          font-size: 12.5px;
+          font-weight: 700;
+          color: #003087;
+        }
+
+        .buzzer-panel-header small {
+          font-size: 11px;
+          font-weight: 600;
+          color: #64748b;
+          text-transform: uppercase;
+        }
+
+        .buzzer-controls-row {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+          flex-wrap: wrap;
+        }
+
+        .buzzer-btn {
+          flex: 1;
+          border: none;
+          border-radius: 10px;
+          padding: 8px 12px;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.2s;
+        }
+
+        .buzzer-btn.active {
+          background: rgba(16, 185, 129, 0.18);
+          color: #047857;
+        }
+
+        .buzzer-btn.muted {
+          background: rgba(239, 68, 68, 0.16);
+          color: #b91c1c;
+        }
+
+        .buzzer-select {
+          border: 1px solid rgba(0, 93, 255, 0.25);
+          border-radius: 10px;
+          padding: 7px 10px;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 600;
+          color: #002b66;
+          background: #ffffff;
+        }
+
+        .buzzer-test-btn {
+          border: none;
+          border-radius: 10px;
+          padding: 8px 12px;
+          background: #005DFF;
+          color: #ffffff;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .chart-card {
+          margin-top: 22px;
+        }
+
+        .freq-chart-list {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          background: rgba(255, 255, 255, 0.7);
+          padding: 18px;
+          border-radius: 14px;
+          border: 1px solid rgba(0, 93, 255, 0.1);
+        }
+
+        .freq-bar-row {
+          display: grid;
+          grid-template-columns: 140px 1fr 48px;
+          align-items: center;
+          gap: 12px;
+        }
+
+        .freq-label {
+          font-size: 13px;
+          font-weight: 700;
+          color: #002b66;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .freq-track {
+          height: 12px;
+          background: rgba(0, 93, 255, 0.12);
+          border-radius: 999px;
+          overflow: hidden;
+        }
+
+        .freq-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #005DFF, #00BFFF);
+          transition: width 0.35s ease;
+        }
+
+        .freq-count {
+          font-size: 12.5px;
+          color: #003087;
+          text-align: right;
+        }
+
         .gesture-page-actions {
           display: flex;
           align-items: center;
@@ -1682,8 +1912,6 @@ export function Admindashboard({ onLogout }) {
             padding: 22px 18px;
             margin: 16px;
           }
-        }
-
 
           .gesture-page-actions {
             width: 100%;
@@ -1767,10 +1995,49 @@ export function Admindashboard({ onLogout }) {
           </header>
 
           {activePage === "dashboard"
-            ? <DashboardPage />
-            : <GesturePage />}
+            ? renderDashboardPage()
+            : renderGesturePage()}
         </main>
       </div>
+
+      {/* ── MODAL KONFIRMASI HAPUS SEMUA LOG (UC-07) ── */}
+      {showClearLogModal && (
+        <div
+          className="modal-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowClearLogModal(false);
+            }
+          }}
+        >
+          <div className="logout-modal">
+            <div className="logout-icon-wrap">
+              <TrashIcon />
+            </div>
+
+            <h3>Hapus Semua Log Aktivitas?</h3>
+            <p>
+              Seluruh rekaman riwayat deteksi di basis data SQLite akan dihapus secara permanen.
+            </p>
+
+            <div className="logout-actions">
+              <button
+                className="logout-cancel-btn"
+                onClick={() => setShowClearLogModal(false)}
+              >
+                Batal
+              </button>
+
+              <button
+                className="logout-confirm-btn"
+                onClick={handleConfirmClearLogs}
+              >
+                Ya, Hapus Semua
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── MODAL LOGOUT KONFIRMASI ── */}
       {showLogoutModal && (

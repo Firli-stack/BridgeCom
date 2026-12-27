@@ -1,5 +1,3 @@
-import { useState, useEffect } from "react";
-
 // ── Inline SVG Icons ────────────────────────────────────────
 const GithubIcon = (props) => (
   <svg

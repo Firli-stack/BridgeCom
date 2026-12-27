@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 
 // ── Inline SVG Icons ────────────────────────────────────────
 const ArrowLeftIcon = () => (
@@ -73,7 +73,7 @@ const team = [
   }
 ];
 
-export function AboutPage({ onBack, onStart }) {
+export function AboutPage({ onBack }) {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);

@@ -779,7 +779,7 @@ export function Admindashboard({ onLogout }) {
           <h1>Daftar Gesture</h1>
 
           <p>
-            Kelola gesture dan video pelatihan sistem BridgeCom
+            Kelola katalog referensi kosakata &amp; video panduan peragaan BISINDO untuk pengguna
           </p>
         </div>
 

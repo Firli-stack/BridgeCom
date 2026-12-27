@@ -414,7 +414,7 @@ export function Admindashboard({ onLogout }) {
     ).padStart(2, "0")}`;
   };
 
-  const DashboardPage = () => (
+  const renderDashboardPage = () => (
     <div className="page-container">
       <div className="page-heading">
         <div>
@@ -690,7 +690,7 @@ export function Admindashboard({ onLogout }) {
     </div>
   );
 
-  const GesturePage = () => (
+  const renderGesturePage = () => (
     <div className="page-container">
       <div className="page-heading">
         <div>
@@ -1682,8 +1682,6 @@ export function Admindashboard({ onLogout }) {
             padding: 22px 18px;
             margin: 16px;
           }
-        }
-
 
           .gesture-page-actions {
             width: 100%;
@@ -1767,8 +1765,8 @@ export function Admindashboard({ onLogout }) {
           </header>
 
           {activePage === "dashboard"
-            ? <DashboardPage />
-            : <GesturePage />}
+            ? renderDashboardPage()
+            : renderGesturePage()}
         </main>
       </div>
 

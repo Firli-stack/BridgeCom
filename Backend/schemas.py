@@ -1,10 +1,9 @@
 """
-schemas.py — Pydantic Schemas
+schemas.py — Pydantic Schemas untuk API BridgeCom
 """
-
-from pydantic import BaseModel
 from datetime import datetime
 from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserLogin(BaseModel):
@@ -18,13 +17,19 @@ class Token(BaseModel):
 
 
 class ActivityLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
+    id_device: Optional[int] = None
+    id_gesture: Optional[int] = None
     timestamp: datetime
     gesture_text: str
-    confidence: Optional[float]
+    confidence: Optional[float] = None
 
-    class Config:
-        from_attributes = True
+
+class GestureFrequencyItem(BaseModel):
+    gesture: str
+    count: int
 
 
 class StatisticsResponse(BaseModel):
@@ -32,12 +37,35 @@ class StatisticsResponse(BaseModel):
     active_time_minutes: int
     unique_gestures: int
     last_activity: Optional[datetime] = None
+    top_gestures: list[GestureFrequencyItem] = Field(default_factory=list)
 
 
 class SystemStatusResponse(BaseModel):
+    # Status utama (backward-compatible)
     camera_online: bool
     device_connected: bool
     last_seen: Optional[datetime] = None
+
+    # Telemetri perangkat keras riil (FR-10 / TC-TEL-01)
+    device_name: str = "Raspberry Pi 4 Edge Gateway"
+    platform: str = "unknown"
+    cpu_temp_c: Optional[float] = None
+    cpu_percent: float = 0.0
+    ram_percent: float = 0.0
+    ram_used_mb: float = 0.0
+    ram_total_mb: float = 0.0
+    uptime_seconds: int = 0
+
+    # Status subsistem & efisiensi edge (FR-04, NFR-09, TC-WAL-01)
+    model_loaded: bool = False
+    database_online: bool = False
+    database_journal_mode: str = "UNKNOWN"
+    system_mode: str = "idle"  # idle | active | standby
+    idle_seconds: float = 0.0
+    standby_timeout_seconds: int = 60
+    last_wake_latency_ms: Optional[float] = None
+    active_clients: int = 0
+    fps: float = 0.0
 
 
 # =========================
@@ -46,18 +74,20 @@ class SystemStatusResponse(BaseModel):
 
 class GestureCreate(BaseModel):
     name: str
+    label_model: Optional[str] = None
 
 
 class GestureUpdate(BaseModel):
     name: str
+    label_model: Optional[str] = None
 
 
 class GestureResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
+    label_model: Optional[str] = None
     video_filename: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True

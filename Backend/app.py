@@ -566,6 +566,36 @@ async def get_available_gestures():
     return {"gestures": list(LABEL_MAP.values()) if LABEL_MAP else []}
 
 
+@app.get("/api/gestures")
+async def get_public_gestures(db: Session = Depends(database.get_db)):
+    """
+    Endpoint publik (tanpa login) untuk menampilkan Katalog Panduan Gestur BISINDO
+    beserta video contoh peragaan kepada pengguna di halaman TranslationPage.
+    """
+    rows = db.query(models.Gesture).order_by(models.Gesture.name.asc()).all()
+    if rows:
+        return [
+            {
+                "id": g.id,
+                "name": g.name,
+                "label_model": g.label_model or g.name,
+                "video_filename": g.video_filename,
+            }
+            for g in rows
+        ]
+
+    # Fallback ke daftar kosakata model AI bila tabel gestures belum diisi admin
+    return [
+        {
+            "id": int(idx) + 1,
+            "name": gloss,
+            "label_model": gloss,
+            "video_filename": None,
+        }
+        for idx, gloss in sorted(LABEL_MAP.items(), key=lambda x: int(x[0]))
+    ]
+
+
 @app.get(
     "/api/admin/gestures",
     response_model=list[schemas.GestureResponse],

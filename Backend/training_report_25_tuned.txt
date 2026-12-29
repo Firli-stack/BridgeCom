@@ -1,0 +1,48 @@
+BridgeCom 25-Word Siformer LSTM — Tuned Report
+==============================================
+Dataset shape     : X=(1250, 30, 108), y=(1250,)
+Signer dist       : {0: 120, 1: 315, 2: 315, 3: 250, 4: 250}
+Split             : Signer-independent | Train: [0, 1, 2, 3] (raw=1000, aug=5000) | Test: [4] (250)
+Baseline Test Acc : 61.20%
+Tuned Test Acc    : 76.00%
+Avg Conf (all)    : 94.10%
+Avg Conf (correct): 97.44%
+Samples >= 80%    : 222/250
+TFLite file       : bisindo_gesture_siformer_25_tuned.tflite (173.9 KB)
+TFLite input      : shape=[1, 30, 108] dtype=<class 'numpy.float32'>
+TFLite output     : shape=[1, 25] dtype=<class 'numpy.float32'>
+Verify sample0    : pred=0 (Air) conf=0.9990, true=0 (Air)
+Elapsed time      : 195.3s
+
+              precision    recall  f1-score   support
+
+         Air       0.56      0.90      0.69        10
+     Belajar       1.00      0.90      0.95        10
+        Maaf       0.86      0.60      0.71        10
+       Makan       0.67      1.00      0.80        10
+        Saya       0.59      1.00      0.74        10
+Terima kasih       0.59      1.00      0.74        10
+         Apa       0.77      1.00      0.87        10
+       Teman       0.41      0.70      0.52        10
+       Rumah       1.00      0.90      0.95        10
+        Pagi       0.89      0.80      0.84        10
+        Cari       0.50      0.20      0.29        10
+        Hari       1.00      1.00      1.00        10
+       Ingat       1.00      0.60      0.75        10
+        Lagi       0.91      1.00      0.95        10
+        Tuli       0.71      0.50      0.59        10
+       Siapa       1.00      0.90      0.95        10
+       Kapan       1.00      0.40      0.57        10
+     Di mana       1.00      0.90      0.95        10
+     Mengapa       1.00      0.10      0.18        10
+   Bagaimana       0.56      0.90      0.69        10
+      Dengar       0.67      1.00      0.80        10
+   Berangkat       0.91      1.00      0.95        10
+      Datang       1.00      1.00      1.00        10
+       Siang       0.00      0.00      0.00        10
+       Malam       0.88      0.70      0.78        10
+
+    accuracy                           0.76       250
+   macro avg       0.78      0.76      0.73       250
+weighted avg       0.78      0.76      0.73       250
+

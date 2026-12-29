@@ -82,7 +82,7 @@ pose_options = vision.PoseLandmarkerOptions(
 )
 
 SEQ_LEN = 30
-CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.60"))
+CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.80"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "2")))
 AI_INPUT_SIZE = (320, 240)

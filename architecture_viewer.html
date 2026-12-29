@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BridgeCom - System Architecture Overview</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+    }
+    header {
+      width: 100%;
+      max-width: 1200px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      color: #10b981;
+      font-weight: 600;
+    }
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      background: #0f172a;
+      border-radius: 16px;
+      border: 1px solid #334155;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+    }
+    svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    footer {
+      margin-top: 16px;
+      color: #64748b;
+      font-size: 13px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🤟 BridgeCom System Architecture</h1>
+    <div class="badge">● Vector Diagram HD</div>
+  </header>
+
+  <div class="container">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="100%" height="100%" style="background:#0b0f19; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;">
+      <defs>
+        <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#090d16"/>
+          <stop offset="50%" stop-color="#0f172a"/>
+          <stop offset="100%" stop-color="#0a0e1a"/>
+        </linearGradient>
+
+        <linearGradient id="cyanGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#06b6d4"/>
+          <stop offset="100%" stop-color="#3b82f6"/>
+        </linearGradient>
+
+        <linearGradient id="emeraldGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#10b981"/>
+          <stop offset="100%" stop-color="#059669"/>
+        </linearGradient>
+
+        <linearGradient id="purpleGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#8b5cf6"/>
+          <stop offset="100%" stop-color="#ec4899"/>
+        </linearGradient>
+
+        <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1e293b" stop-opacity="0.9"/>
+          <stop offset="100%" stop-color="#0f172a" stop-opacity="0.95"/>
+        </linearGradient>
+
+        <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="8" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+
+        <filter id="glowEmerald" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="6" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+
+        <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000" flood-opacity="0.5"/>
+        </filter>
+      </defs>
+
+      <rect width="1200" height="675" fill="url(#bgGrad)"/>
+      
+      <g opacity="0.06" stroke="#94a3b8" stroke-width="1">
+        <path d="M 0,75 L 1200,75 M 0,150 L 1200,150 M 0,225 L 1200,225 M 0,300 L 1200,300 M 0,375 L 1200,375 M 0,450 L 1200,450 M 0,525 L 1200,525 M 0,600 L 1200,600" />
+        <path d="M 150,0 L 150,675 M 300,0 L 300,675 M 450,0 L 450,675 M 600,0 L 600,675 M 750,0 L 750,675 M 900,0 L 900,675 M 1050,0 L 1050,675" />
+      </g>
+
+      <circle cx="200" cy="300" r="160" fill="#06b6d4" opacity="0.07" filter="url(#glowCyan)"/>
+      <circle cx="600" cy="330" r="220" fill="#8b5cf6" opacity="0.06" filter="url(#glowCyan)"/>
+      <circle cx="1020" cy="320" r="170" fill="#10b981" opacity="0.08" filter="url(#glowEmerald)"/>
+
+      <!-- HEADER -->
+      <g transform="translate(60, 45)">
+        <rect x="0" y="0" width="42" height="42" rx="10" fill="url(#cyanGrad)"/>
+        <text x="21" y="29" font-size="22" font-weight="900" fill="#ffffff" text-anchor="middle">🤟</text>
+        <text x="56" y="24" font-size="24" font-weight="800" fill="#f8fafc" letter-spacing="0.5">BridgeCom System Architecture</text>
+        <text x="56" y="42" font-size="13" font-weight="500" fill="#94a3b8">Sistem Penerjemah Isyarat BISINDO Real-Time Berbasis Edge AI &amp; IoT</text>
+        
+        <g transform="translate(850, 6)">
+          <rect x="0" y="0" width="115" height="28" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <circle cx="14" cy="14" r="5" fill="#10b981" filter="url(#glowEmerald)"/>
+          <text x="26" y="18" font-size="11" font-weight="700" fill="#e2e8f0">AI LIVE</text>
+          <text x="68" y="18" font-size="10" font-weight="500" fill="#64748b">TFLite</text>
+
+          <rect x="125" y="0" width="105" height="28" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <circle cx="139" cy="14" r="5" fill="#06b6d4" filter="url(#glowCyan)"/>
+          <text x="151" y="18" font-size="11" font-weight="700" fill="#e2e8f0">MQTT</text>
+          <text x="189" y="18" font-size="10" font-weight="500" fill="#64748b">1883</text>
+        </g>
+      </g>
+
+      <!-- FLOW CONNECTIONS (PIPES) -->
+      <g stroke-linecap="round">
+        <path d="M 305,295 L 435,295" stroke="#06b6d4" stroke-width="3" stroke-dasharray="8 6" opacity="0.8"/>
+        <polygon points="438,295 428,290 428,300" fill="#06b6d4"/>
+        <rect x="330" y="278" width="80" height="18" rx="4" fill="#090d16" stroke="#06b6d4" stroke-width="1"/>
+        <text x="370" y="291" font-size="9" font-weight="600" fill="#38bdf8" text-anchor="middle">BGR Video</text>
+
+        <path d="M 765,260 L 895,260" stroke="#10b981" stroke-width="3" stroke-dasharray="8 6" opacity="0.8"/>
+        <polygon points="898,260 888,255 888,265" fill="#10b981"/>
+        <rect x="785" y="243" width="90" height="18" rx="4" fill="#090d16" stroke="#10b981" stroke-width="1"/>
+        <text x="830" y="256" font-size="9" font-weight="600" fill="#34d399" text-anchor="middle">WS /ws/video</text>
+
+        <path d="M 765,340 L 895,340" stroke="#f59e0b" stroke-width="3" stroke-dasharray="8 6" opacity="0.8"/>
+        <polygon points="898,340 888,335 888,345" fill="#f59e0b"/>
+        <rect x="785" y="323" width="90" height="18" rx="4" fill="#090d16" stroke="#f59e0b" stroke-width="1"/>
+        <text x="830" y="336" font-size="9" font-weight="600" fill="#fbbf24" text-anchor="middle">WS /ws/result</text>
+
+        <path d="M 600,470 L 600,535 L 710,535" stroke="#8b5cf6" stroke-width="2.5" stroke-dasharray="6 4" opacity="0.8"/>
+        <polygon points="713,535 703,530 703,540" fill="#8b5cf6"/>
+      </g>
+
+      <!-- CARD 1: INPUT & CAMERA -->
+      <g transform="translate(60, 125)" filter="url(#cardShadow)">
+        <rect width="245" height="345" rx="16" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+        <rect width="245" height="42" rx="16" fill="#1e293b" opacity="0.5"/>
+        
+        <circle cx="24" cy="21" r="6" fill="#06b6d4"/>
+        <text x="38" y="25" font-size="13" font-weight="700" fill="#f1f5f9">1. INPUT &amp; CAPTURE</text>
+        
+        <g transform="translate(20, 55)">
+          <rect width="205" height="160" rx="12" fill="#0b1329" stroke="#1e293b" stroke-width="1.5"/>
+          
+          <path d="M 20,40 L 40,40 M 20,40 L 20,60" stroke="#06b6d4" stroke-width="2" fill="none"/>
+          <path d="M 185,40 L 165,40 M 185,40 L 185,60" stroke="#06b6d4" stroke-width="2" fill="none"/>
+          <path d="M 20,135 L 40,135 M 20,135 L 20,115" stroke="#06b6d4" stroke-width="2" fill="none"/>
+          <path d="M 185,135 L 165,135 M 185,135 L 185,115" stroke="#06b6d4" stroke-width="2" fill="none"/>
+
+          <circle cx="102" cy="45" r="14" fill="#334155"/>
+          <line x1="102" y1="59" x2="102" y2="105" stroke="#38bdf8" stroke-width="2"/>
+          <line x1="75" y1="75" x2="130" y2="75" stroke="#38bdf8" stroke-width="2"/>
+          <line x1="75" y1="75" x2="60" y2="105" stroke="#38bdf8" stroke-width="2"/>
+          <line x1="130" y1="75" x2="145" y2="105" stroke="#38bdf8" stroke-width="2"/>
+          <line x1="60" y1="105" x2="72" y2="128" stroke="#10b981" stroke-width="2"/>
+          <line x1="145" y1="105" x2="133" y2="128" stroke="#10b981" stroke-width="2"/>
+
+          <circle cx="72" cy="128" r="4" fill="#10b981" filter="url(#glowEmerald)"/>
+          <circle cx="133" cy="128" r="4" fill="#10b981" filter="url(#glowEmerald)"/>
+          <circle cx="68" cy="122" r="2.5" fill="#34d399"/>
+          <circle cx="76" cy="120" r="2.5" fill="#34d399"/>
+          <circle cx="137" cy="122" r="2.5" fill="#34d399"/>
+          <circle cx="129" cy="120" r="2.5" fill="#34d399"/>
+
+          <text x="102" y="152" font-size="10" font-weight="600" fill="#38bdf8" text-anchor="middle">Pengguna Melakukan BISINDO</text>
+        </g>
+
+        <g transform="translate(20, 230)">
+          <rect width="205" height="95" rx="8" fill="#131c31" stroke="#1e293b" stroke-width="1"/>
+          <text x="14" y="24" font-size="12" font-weight="700" fill="#f8fafc">📷 USB / CSI Camera</text>
+          <text x="14" y="44" font-size="10.5" fill="#94a3b8">• Resolusi: 640 × 480 px</text>
+          <text x="14" y="62" font-size="10.5" fill="#94a3b8">• OpenCV DirectShow / V4L2</text>
+          <text x="14" y="80" font-size="10.5" fill="#94a3b8">• Auto-detect &amp; Safe Reconnect</text>
+        </g>
+      </g>
+
+      <!-- CARD 2: BACKEND & AI PIPELINE -->
+      <g transform="translate(435, 125)" filter="url(#cardShadow)">
+        <rect width="330" height="345" rx="16" fill="url(#cardGrad)" stroke="#475569" stroke-width="1.5"/>
+        <rect width="330" height="42" rx="16" fill="#1e293b" opacity="0.6"/>
+        
+        <circle cx="24" cy="21" r="6" fill="#8b5cf6" filter="url(#glowCyan)"/>
+        <text x="38" y="25" font-size="13" font-weight="700" fill="#f1f5f9">2. EDGE AI &amp; FASTAPI BACKEND</text>
+
+        <g transform="translate(18, 55)">
+          <rect width="294" height="60" rx="8" fill="#131c31" stroke="#334155" stroke-width="1"/>
+          <rect x="8" y="8" width="44" height="44" rx="8" fill="#1e293b"/>
+          <text x="30" y="34" font-size="18" text-anchor="middle">✋</text>
+          <text x="62" y="26" font-size="11.5" font-weight="700" fill="#38bdf8">MediaPipe Vision Tasks</text>
+          <text x="62" y="42" font-size="10" fill="#94a3b8">• Hand Landmarker (21 keypoints × 2)</text>
+          <text x="62" y="54" font-size="10" fill="#94a3b8">• Pose Landmarker Lite (Upper Body)</text>
+        </g>
+
+        <g transform="translate(18, 123)">
+          <rect width="294" height="58" rx="8" fill="#131c31" stroke="#334155" stroke-width="1"/>
+          <rect x="8" y="8" width="44" height="42" rx="8" fill="#1e293b"/>
+          <text x="30" y="34" font-size="18" text-anchor="middle">📐</text>
+          <text x="62" y="26" font-size="11.5" font-weight="700" fill="#a78bfa">Siformer Normalization</text>
+          <text x="62" y="42" font-size="10" fill="#94a3b8">• 108 Fitur Terkalibrasi (Invarian Skala)</text>
+          <text x="62" y="53" font-size="10" fill="#94a3b8">• 24 Pose + 42 L-Hand + 42 R-Hand</text>
+        </g>
+
+        <g transform="translate(18, 189)">
+          <rect width="294" height="66" rx="8" fill="#131c31" stroke="#8b5cf6" stroke-width="1.2"/>
+          <rect x="8" y="8" width="44" height="50" rx="8" fill="url(#purpleGrad)"/>
+          <text x="30" y="38" font-size="20" text-anchor="middle">🧠</text>
+          <text x="62" y="26" font-size="11.5" font-weight="700" fill="#f472b6">TFLite Siformer (Sequence=30)</text>
+          <text x="62" y="42" font-size="10" fill="#cbd5e1">• Sliding Buffer: [30, 108] Tensor</text>
+          <text x="62" y="54" font-size="10" fill="#cbd5e1">• Label Map BISINDO (bisindo_labels.json)</text>
+          <text x="62" y="65" font-size="9.5" font-weight="600" fill="#10b981">✓ Confidence Threshold ≥ 60%</text>
+        </g>
+
+        <g transform="translate(18, 263)">
+          <rect width="294" height="65" rx="8" fill="#0b1329" stroke="#1e293b" stroke-width="1"/>
+          <text x="12" y="20" font-size="11" font-weight="700" fill="#f1f5f9">⚙️ FastAPI Lifespan Services:</text>
+          <text x="12" y="37" font-size="9.5" fill="#94a3b8">• SQLite Database (Log Aktivitas &amp; Gestur)</text>
+          <text x="12" y="52" font-size="9.5" fill="#94a3b8">• Non-blocking WebSocket Server &amp; MQTT Client</text>
+        </g>
+      </g>
+
+      <!-- CARD 3: KIOSK FRONTEND & ADMIN -->
+      <g transform="translate(895, 125)" filter="url(#cardShadow)">
+        <rect width="245" height="345" rx="16" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+        <rect width="245" height="42" rx="16" fill="#1e293b" opacity="0.5"/>
+        
+        <circle cx="24" cy="21" r="6" fill="#10b981"/>
+        <text x="38" y="25" font-size="13" font-weight="700" fill="#f1f5f9">3. KIOSK DISPLAY &amp; UI</text>
+
+        <g transform="translate(20, 55)">
+          <rect width="205" height="155" rx="10" fill="#000000" stroke="#475569" stroke-width="2"/>
+          
+          <rect width="205" height="18" rx="8" fill="#1e293b"/>
+          <text x="10" y="13" font-size="8.5" font-weight="700" fill="#38bdf8">BRIDGECOM - Translation Mode</text>
+          
+          <rect x="8" y="24" width="189" height="68" rx="6" fill="#090d16"/>
+          <circle cx="70" cy="50" r="14" fill="#10b981" opacity="0.2"/>
+          <circle cx="70" cy="50" r="3" fill="#10b981"/>
+          <line x1="58" y1="56" x2="82" y2="56" stroke="#06b6d4" stroke-width="1.5"/>
+          <line x1="70" y1="40" x2="70" y2="64" stroke="#06b6d4" stroke-width="1.5"/>
+          <text x="110" y="54" font-size="8.5" font-weight="600" fill="#22c55e">Tangan Terdeteksi</text>
+          <text x="175" y="86" font-size="7" fill="#f59e0b" text-anchor="end">FPS 28</text>
+
+          <rect x="8" y="98" width="189" height="48" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+          <text x="102" y="122" font-size="16" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="1">"TERIMA KASIH"</text>
+          <rect x="68" y="128" width="68" height="13" rx="6" fill="#065f46"/>
+          <text x="102" y="138" font-size="8" font-weight="700" fill="#34d399" text-anchor="middle">Akurasi: 98%</text>
+        </g>
+
+        <g transform="translate(20, 222)">
+          <rect width="205" height="103" rx="8" fill="#131c31" stroke="#1e293b" stroke-width="1"/>
+          <text x="14" y="24" font-size="12" font-weight="700" fill="#f8fafc">📊 Admin Dashboard</text>
+          <text x="14" y="44" font-size="10.5" fill="#94a3b8">• Kelola Kamus Gestur &amp; Video</text>
+          <text x="14" y="62" font-size="10.5" fill="#94a3b8">• Log Translasi &amp; Ekspor CSV</text>
+          <text x="14" y="80" font-size="10.5" fill="#94a3b8">• JWT Authentication Protected</text>
+          <text x="14" y="96" font-size="9" font-weight="600" fill="#38bdf8">React + Vite + Tailwind</text>
+        </g>
+      </g>
+
+      <!-- BOTTOM ROW: IOT & TELEMETRY -->
+      <g transform="translate(60, 500)" filter="url(#cardShadow)">
+        <rect width="1080" height="130" rx="16" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+        
+        <rect x="0" y="0" width="1080" height="34" rx="16" fill="#1e293b" opacity="0.6"/>
+        <text x="24" y="22" font-size="12.5" font-weight="800" fill="#f8fafc" letter-spacing="0.5">🌐 4. IoT TELEMETRY &amp; HARDWARE ENVIRONMENT (RASPBERRY PI / DOCKER)</text>
+
+        <g transform="translate(25, 46)">
+          <rect width="310" height="70" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+          <rect x="12" y="14" width="42" height="42" rx="8" fill="#be123c"/>
+          <text x="33" y="41" font-size="22" text-anchor="middle">🍓</text>
+          <text x="66" y="32" font-size="12" font-weight="700" fill="#f8fafc">Raspberry Pi 4 / PC Host</text>
+          <text x="66" y="48" font-size="10" fill="#94a3b8">CPU Quad-Core ARM / x86_64</text>
+          <text x="66" y="62" font-size="10" fill="#cbd5e1">Menjalankan Backend + Display Kiosk</text>
+        </g>
+
+        <g transform="translate(385, 46)">
+          <rect width="310" height="70" rx="10" fill="#0f172a" stroke="#8b5cf6" stroke-width="1"/>
+          <rect x="12" y="14" width="42" height="42" rx="8" fill="url(#purpleGrad)"/>
+          <text x="33" y="41" font-size="22" text-anchor="middle">📡</text>
+          <text x="66" y="32" font-size="12" font-weight="700" fill="#f8fafc">Eclipse Mosquitto Broker</text>
+          <text x="66" y="48" font-size="10" fill="#94a3b8">Topic: bridgecom/{DEVICE_ID}/gesture</text>
+          <text x="66" y="62" font-size="10" fill="#a78bfa">Docker Container Port 1883</text>
+        </g>
+
+        <g transform="translate(745, 46)">
+          <rect width="310" height="70" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1"/>
+          <rect x="12" y="14" width="42" height="42" rx="8" fill="#047857"/>
+          <text x="33" y="41" font-size="22" text-anchor="middle">🤖</text>
+          <text x="66" y="32" font-size="12" font-weight="700" fill="#f8fafc">IoT Actuator / ESP32</text>
+          <text x="66" y="48" font-size="10" fill="#94a3b8">TTS Speaker / Smart Alarm / Proximity</text>
+          <text x="66" y="62" font-size="10" fill="#34d399">mock_iot_sensor.py Telemetry</text>
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <footer>
+    BridgeCom Architecture Viewer &bull; Buka di Google Chrome / Edge untuk tampilan terbaik
+  </footer>
+</body>
+</html>

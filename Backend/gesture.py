@@ -93,6 +93,7 @@ COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
 WINDOW_SECONDS = float(os.getenv("GESTURE_WINDOW_SECONDS", "2.0"))
 MIN_WINDOW_FRAMES = max(4, int(os.getenv("GESTURE_MIN_FRAMES", "6")))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "1")))
+POSE_FRAME_SKIP = max(1, int(os.getenv("POSE_FRAME_SKIP", "4")))
 AI_INPUT_SIZE = (256, 192)
 
 HAND_CONNECTIONS = [
@@ -345,12 +346,19 @@ def process_ai_frame(frame: np.ndarray):
     rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
+    _st.frame_count += 1
+    run_pose = (_st.frame_count % POSE_FRAME_SKIP == 1) or (_st.last_pose_result is None)
+
     with _st.mp_lock:
         ts_ms = _next_video_timestamp_ms()
-        fut_pose = _mp_executor.submit(pose_landmarker.detect_for_video, mp_image, ts_ms)
-        fut_hand = _mp_executor.submit(hand_landmarker.detect_for_video, mp_image, ts_ms)
-        pose_res = fut_pose.result()
-        hand_res = fut_hand.result()
+        if run_pose:
+            fut_pose = _mp_executor.submit(pose_landmarker.detect_for_video, mp_image, ts_ms)
+            fut_hand = _mp_executor.submit(hand_landmarker.detect_for_video, mp_image, ts_ms)
+            pose_res = fut_pose.result()
+            hand_res = fut_hand.result()
+        else:
+            pose_res = _st.last_pose_result
+            hand_res = hand_landmarker.detect_for_video(mp_image, ts_ms)
 
     hand_found = bool(hand_res and hand_res.hand_landmarks)
 

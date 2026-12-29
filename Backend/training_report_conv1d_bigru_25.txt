@@ -1,0 +1,58 @@
+BridgeCom 25-Word Conv1D-BiGRU Experiment Report
+================================================
+Architecture         : Multi-Scale Conv1D (k=3,5 + k=3) + BiGRU (unroll=True, reset_after=False) + GAP & GMP
+Optimizer / Loss     : AdamW (lr=1e-3, wd=1e-4) + CategoricalCrossentropy(label_smoothing=0.1)
+Filter Hand Ratio    : >= 25% (n=1248)
+TFLite Ops           : PURE TFLITE_BUILTINS (NO SELECT_TF_OPS / NO Flex delegate)
+TFLite Size          : 401.5 KB
+TFLite Input/Output  : [1, 30, 108] <class 'numpy.float32'> -> [1, 25] <class 'numpy.float32'>
+
+--- 5-Fold Leave-One-Signer-Out (Signer-Independent) ---
+Fold 1 (Test Signer 0, n=110): Acc= 88.18% | AvgConf(benar)=83.78% | 380.0s
+Fold 2 (Test Signer 1, n=320): Acc= 99.69% | AvgConf(benar)=86.24% | 332.3s
+Fold 3 (Test Signer 2, n=320): Acc= 97.81% | AvgConf(benar)=81.68% | 204.6s
+Fold 4 (Test Signer 3, n=250): Acc= 70.80% | AvgConf(benar)=53.90% | 373.2s
+Fold 5 (Test Signer 4, n=248): Acc= 90.73% | AvgConf(benar)=71.49% | 206.8s
+Mean 5-Fold LOSO     : 89.44% (+/- 10.25%)
+Combined LOSO Acc    : 90.62% (n=1248)
+Prev LSTM Signer 4   : 74.80%
+
+--- Stratified Split 80/20 (Pembanding Bab IV) ---
+Stratified 80/20 Acc : 98.00% | AvgConf(benar): 81.75%
+
+Deployment Status    : DEPLOYED -> Backend/bisindo_gesture_siformer.tflite & Backend/bisindo_labels.json diperbarui!
+Total Elapsed        : 1878.8s
+
+--- Classification Report (5-Fold LOSO Combined) ---
+              precision    recall  f1-score   support
+
+         Air       0.77      0.88      0.82        50
+     Belajar       1.00      0.96      0.98        50
+        Cari       0.84      0.98      0.91        49
+        Hari       0.94      0.88      0.91        50
+       Ingat       1.00      1.00      1.00        50
+        Lagi       0.98      0.80      0.88        50
+        Maaf       0.93      0.82      0.87        50
+       Makan       0.94      0.92      0.93        50
+        Saya       0.76      0.94      0.84        50
+Terima kasih       0.83      0.80      0.82        50
+        Tuli       1.00      0.90      0.95        50
+         Apa       0.98      0.88      0.93        50
+       Siapa       0.95      0.80      0.87        50
+       Kapan       0.93      0.76      0.83        49
+     Di mana       0.79      0.98      0.88        50
+     Mengapa       0.98      0.82      0.89        50
+   Bagaimana       0.82      1.00      0.90        50
+      Dengar       1.00      1.00      1.00        50
+   Berangkat       0.74      0.86      0.80        50
+      Datang       0.98      0.96      0.97        50
+       Teman       0.88      0.98      0.92        50
+       Rumah       1.00      1.00      1.00        50
+        Pagi       0.89      0.98      0.93        50
+       Siang       0.95      0.80      0.87        50
+       Malam       1.00      0.96      0.98        50
+
+    accuracy                           0.91      1248
+   macro avg       0.91      0.91      0.91      1248
+weighted avg       0.91      0.91      0.91      1248
+

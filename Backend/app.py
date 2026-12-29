@@ -18,7 +18,12 @@ import camera
 import database
 import models
 from camera import get_frame
-from gesture import detect_hand, detect_hand_standby_probe, reset_detection_state
+from gesture import (
+    detect_hand_standby_probe,
+    draw_latest_landmarks,
+    process_ai_frame,
+    reset_detection_state,
+)
 from routers import admin as admin_router
 from routers import auth as auth_router
 from routers import buzzer as buzzer_router
@@ -137,6 +142,79 @@ async def ai_processor():
     last_hand_status: Optional[bool] = None
     last_low_conf_broadcast = 0.0
     last_standby_probe_ts = 0.0
+    ai_worker_task: Optional[asyncio.Task] = None
+
+    async def _run_ai_step(ai_frame):
+        nonlocal last_hand_status, last_low_conf_broadcast
+        try:
+            new_event, meta = await asyncio.to_thread(process_ai_frame, ai_frame)
+            now_ai = time.time()
+            hand_now = bool(meta.get("hand_detected", False))
+
+            if hand_now:
+                runtime.last_hand_seen_ts = now_ai
+            else:
+                idle_elapsed = now_ai - runtime.last_hand_seen_ts
+                if idle_elapsed >= STANDBY_TIMEOUT_SECONDS and runtime.system_mode == "active":
+                    runtime.system_mode = "standby"
+                    reset_detection_state()
+                    last_hand_status = False
+                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "standby"))
+                    print(
+                        f"[standby] [SLEEP] Tidak ada tangan selama {int(idle_elapsed)}s — "
+                        "memasuki mode Smart Standby."
+                    )
+                    await result_manager.broadcast(
+                        {
+                            "type": "standby_status",
+                            "mode": "standby",
+                            "idle_seconds": round(idle_elapsed, 1),
+                            "wake_latency_ms": runtime.last_wake_latency_ms,
+                            "ts": now_ai,
+                        }
+                    )
+                    return
+
+            if hand_now != last_hand_status:
+                last_hand_status = hand_now
+                await result_manager.broadcast(
+                    {
+                        "type": "hand_status",
+                        "hand_detected": hand_now,
+                        "fps": meta.get("fps", 0),
+                        "ts": now_ai,
+                    }
+                )
+
+            if new_event:
+                gloss = new_event["gloss"]
+                conf = float(new_event["confidence"])
+
+                beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
+                asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
+
+                await result_manager.broadcast(
+                    {
+                        "type": "gesture",
+                        "gloss": gloss,
+                        "confidence": conf,
+                        "seq": new_event["seq"],
+                        "ts": new_event["ts"],
+                        "buzzer": beep_result,
+                    }
+                )
+            elif meta.get("low_confidence") and (now_ai - last_low_conf_broadcast >= 2.5):
+                last_low_conf_broadcast = now_ai
+                await result_manager.broadcast(
+                    {
+                        "type": "warning",
+                        "code": "low_confidence",
+                        "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
+                        "ts": now_ai,
+                    }
+                )
+        except Exception as e:
+            print(f"[ai_worker] [ERROR] Gagal memproses frame AI: {e}")
 
     try:
         while not runtime.is_shutting_down:
@@ -192,7 +270,7 @@ async def ai_processor():
                     hand_found = await asyncio.to_thread(detect_hand_standby_probe, frame)
 
                     if hand_found:
-                        processed_frame, _, _ = await asyncio.to_thread(detect_hand, frame)
+                        await asyncio.to_thread(process_ai_frame, frame.copy())
                         wake_ms = round((time.perf_counter() - wake_probe_start) * 1000.0, 1)
                         runtime.last_wake_latency_ms = wake_ms
                         runtime.system_mode = "active"
@@ -210,7 +288,8 @@ async def ai_processor():
                                 "ts": runtime.last_hand_seen_ts,
                             }
                         )
-                        await _publish_jpeg_frame(processed_frame, JPEG_QUALITY)
+                        draw_latest_landmarks(frame)
+                        await _publish_jpeg_frame(frame, JPEG_QUALITY)
                         await asyncio.sleep(0.01)
                         continue
 
@@ -219,76 +298,14 @@ async def ai_processor():
                 await asyncio.sleep(max(0.01, 0.10 - elapsed))
                 continue
 
-            # Mode Aktif: inferensi penuh MediaPipe + TFLite
-            processed_frame, new_event, meta = await asyncio.to_thread(detect_hand, frame)
-            await _publish_jpeg_frame(processed_frame, JPEG_QUALITY)
+            # Mode Aktif (Dual-Stream Terpisah):
+            # 1. Picu AI worker di background (non-blocking) bila tidak sedang sibuk
+            if ai_worker_task is None or ai_worker_task.done():
+                ai_worker_task = asyncio.create_task(_run_ai_step(frame.copy()))
 
-            now = time.time()
-            hand_now = bool(meta.get("hand_detected", False))
-
-            if hand_now:
-                runtime.last_hand_seen_ts = now
-            else:
-                idle_elapsed = now - runtime.last_hand_seen_ts
-                if idle_elapsed >= STANDBY_TIMEOUT_SECONDS:
-                    runtime.system_mode = "standby"
-                    reset_detection_state()
-                    last_hand_status = False
-                    asyncio.create_task(asyncio.to_thread(_update_device_system_status, "standby"))
-                    print(
-                        f"[standby] [SLEEP] Tidak ada tangan selama {int(idle_elapsed)}s — "
-                        "memasuki mode Smart Standby."
-                    )
-                    await result_manager.broadcast(
-                        {
-                            "type": "standby_status",
-                            "mode": "standby",
-                            "idle_seconds": round(idle_elapsed, 1),
-                            "wake_latency_ms": runtime.last_wake_latency_ms,
-                            "ts": now,
-                        }
-                    )
-                    await asyncio.sleep(0.1)
-                    continue
-
-            if hand_now != last_hand_status:
-                last_hand_status = hand_now
-                await result_manager.broadcast(
-                    {
-                        "type": "hand_status",
-                        "hand_detected": hand_now,
-                        "fps": meta.get("fps", 0),
-                        "ts": now,
-                    }
-                )
-
-            if new_event:
-                gloss = new_event["gloss"]
-                conf = float(new_event["confidence"])
-
-                beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
-                asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
-
-                await result_manager.broadcast(
-                    {
-                        "type": "gesture",
-                        "gloss": gloss,
-                        "confidence": conf,
-                        "seq": new_event["seq"],
-                        "ts": new_event["ts"],
-                        "buzzer": beep_result,
-                    }
-                )
-            elif meta.get("low_confidence") and (now - last_low_conf_broadcast >= 2.5):
-                last_low_conf_broadcast = now
-                await result_manager.broadcast(
-                    {
-                        "type": "warning",
-                        "code": "low_confidence",
-                        "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
-                        "ts": now,
-                    }
-                )
+            # 2. Kirim video preview mulus + overlay landmark terbaru tanpa menunggu MediaPipe
+            draw_latest_landmarks(frame)
+            await _publish_jpeg_frame(frame, JPEG_QUALITY)
 
             elapsed = time.perf_counter() - loop_start
             await asyncio.sleep(max(0.005, frame_budget - elapsed))

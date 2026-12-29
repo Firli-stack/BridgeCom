@@ -90,8 +90,8 @@ _mp_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mp-worker")
 SEQ_LEN = 30
 CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.55"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
-WINDOW_SECONDS = float(os.getenv("GESTURE_WINDOW_SECONDS", "1.5"))
-MIN_WINDOW_FRAMES = max(4, int(os.getenv("GESTURE_MIN_FRAMES", "5")))
+WINDOW_SECONDS = float(os.getenv("GESTURE_WINDOW_SECONDS", "2.0"))
+MIN_WINDOW_FRAMES = max(4, int(os.getenv("GESTURE_MIN_FRAMES", "6")))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "1")))
 AI_INPUT_SIZE = (256, 192)
 
@@ -383,12 +383,19 @@ def process_ai_frame(frame: np.ndarray):
                         len(_st.buffer) >= MIN_WINDOW_FRAMES and elapsed_win >= WINDOW_SECONDS
                     )
                     if ready and not _st.infer_busy:
-                        kps = [item[1] for item in _st.buffer]
-                        if len(kps) == SEQ_LEN:
-                            seq_to_run = np.array(kps, dtype=np.float32)
+                        ts_arr = np.array([item[0] for item in _st.buffer], dtype=np.float64)
+                        kps_arr = np.array([item[1] for item in _st.buffer], dtype=np.float32)
+                        if len(kps_arr) == SEQ_LEN:
+                            seq_to_run = kps_arr
                         else:
-                            idx = np.linspace(0, len(kps) - 1, SEQ_LEN, dtype=int)
-                            seq_to_run = np.array([kps[i] for i in idx], dtype=np.float32)
+                            # Interpolasi linear halus berbasis waktu agar pola gerak tetap mulus untuk Conv1D
+                            t_rel = ts_arr - ts_arr[0]
+                            if t_rel[-1] <= 0:
+                                t_rel = np.linspace(0.0, 1.0, len(kps_arr))
+                            t_target = np.linspace(0.0, t_rel[-1], SEQ_LEN)
+                            seq_to_run = np.empty((SEQ_LEN, kps_arr.shape[1]), dtype=np.float32)
+                            for col in range(kps_arr.shape[1]):
+                                seq_to_run[:, col] = np.interp(t_target, t_rel, kps_arr[:, col])
                         _st.infer_busy = True
 
             if seq_to_run is not None:

@@ -215,6 +215,9 @@ async def ai_processor():
                 )
         except Exception as e:
             print(f"[ai_worker] [ERROR] Gagal memproses frame AI: {e}")
+        finally:
+            # Beri ruang napas CPU di Raspberry Pi 4 agar stream video tetap mulus
+            await asyncio.sleep(0.05)
 
     try:
         while not runtime.is_shutting_down:

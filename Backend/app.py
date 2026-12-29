@@ -3,8 +3,11 @@ app.py — Entrypoint Backend BridgeCom (FastAPI + WebSocket Real-Time + AI Pipe
 Route REST dipisahkan ke paket `routers/` agar struktur kode bersih dan mudah dirawat.
 """
 import asyncio
+import json
+import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 import cv2
@@ -19,11 +22,15 @@ import database
 import models
 from camera import get_frame
 from gesture import (
+    MODELS_DIR,
     detect_hand_standby_probe,
     draw_latest_landmarks,
+    ingest_external_keypoints,
     process_ai_frame,
     reset_detection_state,
 )
+
+AI_MODE = os.getenv("AI_MODE", "server").lower()
 from routers import admin as admin_router
 from routers import auth as auth_router
 from routers import buzzer as buzzer_router
@@ -301,13 +308,15 @@ async def ai_processor():
                 await asyncio.sleep(max(0.01, 0.10 - elapsed))
                 continue
 
-            # Mode Aktif (Dual-Stream Terpisah):
-            # 1. Picu AI worker di background (non-blocking) bila tidak sedang sibuk
-            if ai_worker_task is None or ai_worker_task.done():
-                ai_worker_task = asyncio.create_task(_run_ai_step(frame.copy()))
+            # Mode Aktif:
+            # - hybrid: RPi 4 hanya stream video mulus (~20 FPS), MediaPipe jalan di GPU browser,
+            #           lalu keypoint 108 fitur masuk ke /ws/result untuk TFLite 7.2ms + Buzzer GPIO 18.
+            # - server: MediaPipe + TFLite jalan penuh di server (laptop/PC).
+            if AI_MODE != "hybrid":
+                if ai_worker_task is None or ai_worker_task.done():
+                    ai_worker_task = asyncio.create_task(_run_ai_step(frame.copy()))
+                draw_latest_landmarks(frame)
 
-            # 2. Kirim video preview mulus + overlay landmark terbaru tanpa menunggu MediaPipe
-            draw_latest_landmarks(frame)
             await _publish_jpeg_frame(frame, JPEG_QUALITY)
 
             elapsed = time.perf_counter() - loop_start
@@ -355,6 +364,12 @@ app.mount(
     "/api/gesture-videos",
     StaticFiles(directory=str(VIDEO_DIR)),
     name="gesture-videos",
+)
+
+app.mount(
+    "/mp_models",
+    StaticFiles(directory=str(MODELS_DIR)),
+    name="mp_models",
 )
 
 app.add_middleware(
@@ -406,12 +421,14 @@ async def websocket_video(websocket: WebSocket):
 @app.websocket("/ws/result")
 async def websocket_result(websocket: WebSocket):
     await result_manager.connect(websocket)
+    last_hybrid_low_conf = 0.0
     try:
         await websocket.send_json(
             {
                 "type": "connected",
                 "status": "ready",
                 "mode": runtime.system_mode,
+                "ai_mode": AI_MODE,
                 "buzzer": buzzer_module.buzzer.get_config(),
                 "ts": time.time(),
             }
@@ -420,6 +437,53 @@ async def websocket_result(websocket: WebSocket):
             data = await websocket.receive_text()
             if data == "ping":
                 await websocket.send_json({"type": "pong", "ts": time.time()})
+                continue
+
+            if AI_MODE == "hybrid":
+                try:
+                    msg = json.loads(data)
+                except Exception:
+                    continue
+                if msg.get("type") == "keypoints":
+                    kp = msg.get("kp") or []
+                    hand_now = bool(msg.get("hand_detected", False))
+                    client_fps = int(msg.get("fps", 20))
+                    now_h = time.time()
+
+                    if hand_now:
+                        runtime.last_hand_seen_ts = now_h
+                        if runtime.system_mode != "active":
+                            runtime.system_mode = "active"
+                            asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
+
+                    new_event, meta = await asyncio.to_thread(
+                        ingest_external_keypoints, kp, hand_now, client_fps
+                    )
+                    if new_event:
+                        gloss = new_event["gloss"]
+                        conf = float(new_event["confidence"])
+                        beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
+                        asyncio.create_task(asyncio.to_thread(_save_activity_log, gloss, conf))
+                        await result_manager.broadcast(
+                            {
+                                "type": "gesture",
+                                "gloss": gloss,
+                                "confidence": conf,
+                                "seq": new_event["seq"],
+                                "ts": new_event["ts"],
+                                "buzzer": beep_result,
+                            }
+                        )
+                    elif meta.get("low_confidence") and (now_h - last_hybrid_low_conf >= 2.5):
+                        last_hybrid_low_conf = now_h
+                        await result_manager.broadcast(
+                            {
+                                "type": "warning",
+                                "code": "low_confidence",
+                                "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
+                                "ts": now_h,
+                            }
+                        )
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
     finally:

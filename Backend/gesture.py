@@ -6,6 +6,7 @@ Dioptimalkan untuk Raspberry Pi 4:
 - Buffer hanya menyimpan frame landmark unik saat tangan terdeteksi (tanpa duplikat).
 - Anti-spam: buffer flush + cooldown state + consume-once detection event.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import threading
@@ -71,6 +72,7 @@ if not POSE_MODEL_PATH.exists():
 
 hand_options = vision.HandLandmarkerOptions(
     base_options=mp_python.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
+    running_mode=vision.RunningMode.VIDEO,
     num_hands=2,
     min_hand_detection_confidence=0.5,
     min_tracking_confidence=0.5,
@@ -78,14 +80,21 @@ hand_options = vision.HandLandmarkerOptions(
 
 pose_options = vision.PoseLandmarkerOptions(
     base_options=mp_python.BaseOptions(model_asset_path=str(POSE_MODEL_PATH)),
+    running_mode=vision.RunningMode.VIDEO,
     min_pose_detection_confidence=0.5,
+    min_tracking_confidence=0.5,
 )
+
+_mp_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mp-worker")
 
 SEQ_LEN = 30
 CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.55"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
+WINDOW_SECONDS = float(os.getenv("GESTURE_WINDOW_SECONDS", "2.0"))
+MIN_WINDOW_FRAMES = max(4, int(os.getenv("GESTURE_MIN_FRAMES", "6")))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "1")))
-AI_INPUT_SIZE = (320, 240)
+POSE_FRAME_SKIP = max(1, int(os.getenv("POSE_FRAME_SKIP", "4")))
+AI_INPUT_SIZE = (256, 192)
 
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
@@ -116,9 +125,21 @@ class _State:
         self.frame_count = 0
         self.last_pose_result = None
         self.last_hand_result = None
+        self.last_video_ts_ms = 0
+        self.mp_lock = threading.Lock()
 
 
 _st = _State()
+
+
+def _next_video_timestamp_ms() -> int:
+    """Timestamp monotonik ketat (ms) yang diwajibkan MediaPipe RunningMode.VIDEO."""
+    now_ms = int(time.monotonic() * 1000)
+    with _st.lock:
+        if now_ms <= _st.last_video_ts_ms:
+            now_ms = _st.last_video_ts_ms + 1
+        _st.last_video_ts_ms = now_ms
+        return now_ms
 
 
 def reset_detection_state():
@@ -163,11 +184,14 @@ def detect_hand_standby_probe(frame: np.ndarray) -> bool:
     rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
-    hand_res = hand_landmarker.detect(mp_image)
+    with _st.mp_lock:
+        ts_ms = _next_video_timestamp_ms()
+        hand_res = hand_landmarker.detect_for_video(mp_image, ts_ms)
     hand_found = bool(hand_res and hand_res.hand_landmarks)
 
     with _st.lock:
         _st.hand_detected = hand_found
+        _st.last_hand_result = hand_res
 
     return hand_found
 
@@ -294,68 +318,92 @@ def _infer(seq: np.ndarray):
             _st.infer_busy = False
 
 
-def detect_hand(frame: np.ndarray):
-    """
-    Proses 1 frame kamera:
-    - Salin & skalakan ke 320x240 khusus untuk komputasi MediaPipe (ringan di RPi 4).
-    - Gambar landmark & status pada frame tampilan asli.
-    - Kembalikan (frame, new_event_or_None, meta_dict) dengan pola consume-once.
-    """
-    _st.frame_count += 1
-    now = time.time()
-
-    hand_landmarker, pose_landmarker = _init_landmarkers()
-
-    ran_detection = False
-    if _st.frame_count % INFER_FRAME_SKIP == 0 or _st.last_hand_result is None:
-        small_bgr = cv2.resize(frame, AI_INPUT_SIZE, interpolation=cv2.INTER_LINEAR)
-        rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-
-        pose_res = pose_landmarker.detect(mp_image)
-        hand_res = hand_landmarker.detect(mp_image)
-
-        _st.last_pose_result = pose_res
-        _st.last_hand_result = hand_res
-        ran_detection = True
-    else:
+def draw_latest_landmarks(frame: np.ndarray) -> np.ndarray:
+    """Gambar landmark terbaru pada frame tampilan secara non-blocking (<1 ms)."""
+    with _st.lock:
         pose_res = _st.last_pose_result
         hand_res = _st.last_hand_result
 
     h, w = frame.shape[:2]
-
     if pose_res and pose_res.pose_landmarks:
         _draw_landmarks(frame, pose_res.pose_landmarks[0], POSE_CONNECTIONS, h, w, (0, 220, 130))
-
-    hand_found = False
     if hand_res and hand_res.hand_landmarks:
         for hand_lms in hand_res.hand_landmarks:
-            hand_found = True
             _draw_landmarks(frame, hand_lms, HAND_CONNECTIONS, h, w, (255, 200, 0))
+    return frame
+
+
+def process_ai_frame(frame: np.ndarray):
+    """
+    Jalankan MediaPipe Pose + Hand secara PARALEL (2 core) dengan RunningMode.VIDEO
+    pada salinan 320x240, lalu picu inferensi TFLite bila buffer 30 frame penuh.
+    Dipanggil dari worker background agar tidak pernah memblokir stream video.
+    """
+    now = time.time()
+    hand_landmarker, pose_landmarker = _init_landmarkers()
+
+    small_bgr = cv2.resize(frame, AI_INPUT_SIZE, interpolation=cv2.INTER_LINEAR)
+    rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+    _st.frame_count += 1
+    run_pose = (_st.frame_count % POSE_FRAME_SKIP == 1) or (_st.last_pose_result is None)
+
+    with _st.mp_lock:
+        ts_ms = _next_video_timestamp_ms()
+        if run_pose:
+            fut_pose = _mp_executor.submit(pose_landmarker.detect_for_video, mp_image, ts_ms)
+            fut_hand = _mp_executor.submit(hand_landmarker.detect_for_video, mp_image, ts_ms)
+            pose_res = fut_pose.result()
+            hand_res = fut_hand.result()
+        else:
+            pose_res = _st.last_pose_result
+            hand_res = hand_landmarker.detect_for_video(mp_image, ts_ms)
+
+    hand_found = bool(hand_res and hand_res.hand_landmarks)
 
     dt = max(now - _st._prev_time, 1e-6)
     inst_fps = 1.0 / dt
     _st._prev_time = now
 
     with _st.lock:
-        # Exponential moving average agar pembacaan FPS stabil
+        _st.last_pose_result = pose_res
+        _st.last_hand_result = hand_res
         _st.current_fps = inst_fps if _st.current_fps == 0 else (0.8 * _st.current_fps + 0.2 * inst_fps)
         _st.hand_detected = hand_found
         fps_display = int(_st.current_fps)
 
-    # Hanya masukkan ke buffer jika frame baru benar-benar diekstrak MediaPipe (hindari duplikat)
-    if MODEL_LOADED and ran_detection:
+    if MODEL_LOADED:
         if hand_found:
             kp = _normalize_siformer_style(pose_res, hand_res)
             seq_to_run = None
             with _st.lock:
                 _st.no_hand_streak = 0
                 if now >= _st.cooldown_until:
-                    _st.buffer.append(kp)
-                    if len(_st.buffer) > SEQ_LEN:
+                    _st.buffer.append((now, kp))
+                    # Buang frame yang terlalu lama (> 2x window) atau melebihi SEQ_LEN
+                    cutoff = now - (WINDOW_SECONDS * 2.0)
+                    while len(_st.buffer) > SEQ_LEN or (len(_st.buffer) > MIN_WINDOW_FRAMES and _st.buffer[0][0] < cutoff):
                         _st.buffer.pop(0)
-                    if len(_st.buffer) == SEQ_LEN and not _st.infer_busy:
-                        seq_to_run = np.array(_st.buffer)
+
+                    elapsed_win = now - _st.buffer[0][0] if _st.buffer else 0.0
+                    ready = len(_st.buffer) >= SEQ_LEN or (
+                        len(_st.buffer) >= MIN_WINDOW_FRAMES and elapsed_win >= WINDOW_SECONDS
+                    )
+                    if ready and not _st.infer_busy:
+                        ts_arr = np.array([item[0] for item in _st.buffer], dtype=np.float64)
+                        kps_arr = np.array([item[1] for item in _st.buffer], dtype=np.float32)
+                        if len(kps_arr) == SEQ_LEN:
+                            seq_to_run = kps_arr
+                        else:
+                            # Interpolasi linear halus berbasis waktu agar pola gerak tetap mulus untuk Conv1D
+                            t_rel = ts_arr - ts_arr[0]
+                            if t_rel[-1] <= 0:
+                                t_rel = np.linspace(0.0, 1.0, len(kps_arr))
+                            t_target = np.linspace(0.0, t_rel[-1], SEQ_LEN)
+                            seq_to_run = np.empty((SEQ_LEN, kps_arr.shape[1]), dtype=np.float32)
+                            for col in range(kps_arr.shape[1]):
+                                seq_to_run[:, col] = np.interp(t_target, t_rel, kps_arr[:, col])
                         _st.infer_busy = True
 
             if seq_to_run is not None:
@@ -363,11 +411,9 @@ def detect_hand(frame: np.ndarray):
         else:
             with _st.lock:
                 _st.no_hand_streak += 1
-                # Bersihkan buffer jika tangan hilang cukup lama agar gestur lama tidak nyangkut
-                if _st.no_hand_streak >= 8 and _st.buffer:
+                if _st.no_hand_streak >= 6 and _st.buffer:
                     _st.buffer.clear()
 
-    # Ambil hasil consume-once secara thread-safe
     with _st.lock:
         new_event = _st.pending_event
         _st.pending_event = None
@@ -379,4 +425,11 @@ def detect_hand(frame: np.ndarray):
         "fps": fps_display,
         "low_confidence": low_conf,
     }
+    return new_event, meta
+
+
+def detect_hand(frame: np.ndarray):
+    """Wrapper kompatibel: jalankan AI lalu gambar landmark terbaru pada frame."""
+    new_event, meta = process_ai_frame(frame)
+    draw_latest_landmarks(frame)
     return frame, new_event, meta

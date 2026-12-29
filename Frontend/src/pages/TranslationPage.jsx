@@ -2,6 +2,11 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { KioskLayout } from "../components/layout/KioskLayout";
 import { GestureGuideModal } from "../components/GestureGuideModal";
 import {
+  drawLandmarksOnCanvas,
+  initHybridMediaPipe,
+  runHybridDetection,
+} from "../utils/hybridMediaPipe";
+import {
   AlertIcon,
   ArrowLeftIcon,
   BookIcon,
@@ -68,6 +73,9 @@ export function TranslationPage({ onBack }) {
   const canvasRef = useRef(null);
   const wsVideoRef = useRef(null);
   const wsResultRef = useRef(null);
+  const hybridModeRef = useRef(false);
+  const hybridReadyRef = useRef(false);
+  const fpsCounterRef = useRef({ count: 0, lastTs: 0, current: 0 });
   const reconnectTimerRef = useRef(null);
   const flashTimerRef = useRef(null);
   const warningTimerRef = useRef(null);
@@ -195,6 +203,36 @@ export function TranslationPage({ onBack }) {
             const ctx = canvas.getContext("2d");
             if (ctx) {
               ctx.drawImage(img, 0, 0);
+              if (hybridModeRef.current && hybridReadyRef.current) {
+                const { poseResult, handResult, handDetected: hasHand, kp } =
+                  runHybridDetection(canvas);
+                drawLandmarksOnCanvas(ctx, canvas.width, canvas.height, poseResult, handResult);
+
+                const nowPerf = performance.now();
+                const fc = fpsCounterRef.current;
+                fc.count += 1;
+                if (fc.lastTs === 0) {
+                  fc.lastTs = nowPerf;
+                } else if (nowPerf - fc.lastTs >= 500) {
+                  fc.current = Math.round((fc.count * 1000) / (nowPerf - fc.lastTs));
+                  fc.count = 0;
+                  fc.lastTs = nowPerf;
+                  setFps(fc.current);
+                }
+                setHandDetected(hasHand);
+
+                const wsRes = wsResultRef.current;
+                if (wsRes && wsRes.readyState === WebSocket.OPEN) {
+                  wsRes.send(
+                    JSON.stringify({
+                      type: "keypoints",
+                      kp: kp || [],
+                      hand_detected: hasHand,
+                      fps: fc.current || 20,
+                    })
+                  );
+                }
+              }
             }
             setIsCameraLoading(false);
             setCameraError("");
@@ -226,6 +264,16 @@ export function TranslationPage({ onBack }) {
           if (data.type === "connected") {
             if (data.mode) setSystemMode(data.mode);
             if (data.buzzer) setBuzzerConfig(data.buzzer);
+            if (data.ai_mode === "hybrid") {
+              hybridModeRef.current = true;
+              initHybridMediaPipe()
+                .then(() => {
+                  hybridReadyRef.current = true;
+                })
+                .catch((err) => {
+                  console.error("Gagal memuat MediaPipe WebGL:", err);
+                });
+            }
             return;
           }
           if (data.type === "buzzer_config" && data.config) {

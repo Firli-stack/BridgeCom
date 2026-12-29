@@ -18,8 +18,8 @@ services:
       - STANDBY_TIMEOUT_SECONDS=${STANDBY_TIMEOUT_SECONDS:-60}
       - BUZZER_GPIO_PIN=${BUZZER_GPIO_PIN:-18}
       - BUZZER_DURATION_MS=${BUZZER_DURATION_MS:-150}
-      - CONF_THRESHOLD=${CONF_THRESHOLD:-0.80}
-      - MP_FRAME_SKIP=${MP_FRAME_SKIP:-3}
+      - CONF_THRESHOLD=${CONF_THRESHOLD:-0.55}
+      - MP_FRAME_SKIP=${MP_FRAME_SKIP:-1}
     volumes:
       - ./Backend:/app # Live-Sync kode backend (Auto-Reload Python)
       - backend_data:/app/uploads

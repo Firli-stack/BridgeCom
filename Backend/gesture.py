@@ -82,9 +82,9 @@ pose_options = vision.PoseLandmarkerOptions(
 )
 
 SEQ_LEN = 30
-CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.80"))
+CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.55"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
-INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "2")))
+INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "1")))
 AI_INPUT_SIZE = (320, 240)
 
 HAND_CONNECTIONS = [
@@ -280,8 +280,13 @@ def _infer(seq: np.ndarray):
                 _st.buffer.clear()
                 _st.cooldown_until = now + COOLDOWN_SECONDS
                 _st.low_confidence_flag = False
+                print(f"[gesture] [OK] Terdeteksi: {gloss} ({best_conf * 100:.1f}%)")
             else:
                 _st.low_confidence_flag = True
+                print(
+                    f"[gesture] [LOW] Top-1: {gloss or label_key} ({best_conf * 100:.1f}%) "
+                    f"< threshold {CONF_THRESHOLD * 100:.0f}%"
+                )
     except Exception as e:
         print(f"[gesture] Error inferensi TFLite: {e}")
     finally:

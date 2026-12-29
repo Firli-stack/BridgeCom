@@ -428,6 +428,73 @@ def process_ai_frame(frame: np.ndarray):
     return new_event, meta
 
 
+def ingest_external_keypoints(kp_list: list, hand_detected: bool, client_fps: int = 20):
+    """
+    Mode Hybrid Edge: terima vektor 108 fitur Siformer dari MediaPipe WebGL browser,
+    masukkan ke buffer 30 frame, dan jalankan inferensi TFLite (7.2 ms) di Raspberry Pi 4.
+    """
+    now = time.time()
+    with _st.lock:
+        _st.hand_detected = bool(hand_detected)
+        if client_fps > 0:
+            _st.current_fps = float(client_fps)
+        fps_display = int(_st.current_fps)
+
+    if MODEL_LOADED:
+        if hand_detected and isinstance(kp_list, list) and len(kp_list) == 108:
+            kp = np.array(kp_list, dtype=np.float32)
+            seq_to_run = None
+            with _st.lock:
+                _st.no_hand_streak = 0
+                if now >= _st.cooldown_until:
+                    _st.buffer.append((now, kp))
+                    cutoff = now - (WINDOW_SECONDS * 2.0)
+                    while len(_st.buffer) > SEQ_LEN or (
+                        len(_st.buffer) > MIN_WINDOW_FRAMES and _st.buffer[0][0] < cutoff
+                    ):
+                        _st.buffer.pop(0)
+
+                    elapsed_win = now - _st.buffer[0][0] if _st.buffer else 0.0
+                    ready = len(_st.buffer) >= SEQ_LEN or (
+                        len(_st.buffer) >= MIN_WINDOW_FRAMES and elapsed_win >= WINDOW_SECONDS
+                    )
+                    if ready and not _st.infer_busy:
+                        ts_arr = np.array([item[0] for item in _st.buffer], dtype=np.float64)
+                        kps_arr = np.array([item[1] for item in _st.buffer], dtype=np.float32)
+                        if len(kps_arr) == SEQ_LEN:
+                            seq_to_run = kps_arr
+                        else:
+                            t_rel = ts_arr - ts_arr[0]
+                            if t_rel[-1] <= 0:
+                                t_rel = np.linspace(0.0, 1.0, len(kps_arr))
+                            t_target = np.linspace(0.0, t_rel[-1], SEQ_LEN)
+                            seq_to_run = np.empty((SEQ_LEN, kps_arr.shape[1]), dtype=np.float32)
+                            for col in range(kps_arr.shape[1]):
+                                seq_to_run[:, col] = np.interp(t_target, t_rel, kps_arr[:, col])
+                        _st.infer_busy = True
+
+            if seq_to_run is not None:
+                threading.Thread(target=_infer, args=(seq_to_run,), daemon=True).start()
+        else:
+            with _st.lock:
+                _st.no_hand_streak += 1
+                if _st.no_hand_streak >= 8 and _st.buffer:
+                    _st.buffer.clear()
+
+    with _st.lock:
+        new_event = _st.pending_event
+        _st.pending_event = None
+        low_conf = _st.low_confidence_flag
+        _st.low_confidence_flag = False
+
+    meta = {
+        "hand_detected": bool(hand_detected),
+        "fps": fps_display,
+        "low_confidence": low_conf,
+    }
+    return new_event, meta
+
+
 def detect_hand(frame: np.ndarray):
     """Wrapper kompatibel: jalankan AI lalu gambar landmark terbaru pada frame."""
     new_event, meta = process_ai_frame(frame)

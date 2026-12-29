@@ -7,9 +7,10 @@ services:
   backend:
     command: uvicorn app:app --host 0.0.0.0 --port 8000
     environment:
+      - AI_MODE=hybrid
       - CAMERA_MAX_WIDTH=640
       - JPEG_QUALITY=65
-      - TARGET_STREAM_FPS=18
+      - TARGET_STREAM_FPS=20
     devices:
       - /dev/video0:/dev/video0
       - /dev/gpiomem:/dev/gpiomem

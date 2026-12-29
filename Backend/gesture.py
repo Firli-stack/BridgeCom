@@ -90,8 +90,10 @@ _mp_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mp-worker")
 SEQ_LEN = 30
 CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.55"))
 COOLDOWN_SECONDS = float(os.getenv("GESTURE_COOLDOWN_SECONDS", "1.0"))
+WINDOW_SECONDS = float(os.getenv("GESTURE_WINDOW_SECONDS", "1.5"))
+MIN_WINDOW_FRAMES = max(4, int(os.getenv("GESTURE_MIN_FRAMES", "5")))
 INFER_FRAME_SKIP = max(1, int(os.getenv("MP_FRAME_SKIP", "1")))
-AI_INPUT_SIZE = (320, 240)
+AI_INPUT_SIZE = (256, 192)
 
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
@@ -370,11 +372,23 @@ def process_ai_frame(frame: np.ndarray):
             with _st.lock:
                 _st.no_hand_streak = 0
                 if now >= _st.cooldown_until:
-                    _st.buffer.append(kp)
-                    if len(_st.buffer) > SEQ_LEN:
+                    _st.buffer.append((now, kp))
+                    # Buang frame yang terlalu lama (> 2x window) atau melebihi SEQ_LEN
+                    cutoff = now - (WINDOW_SECONDS * 2.0)
+                    while len(_st.buffer) > SEQ_LEN or (len(_st.buffer) > MIN_WINDOW_FRAMES and _st.buffer[0][0] < cutoff):
                         _st.buffer.pop(0)
-                    if len(_st.buffer) == SEQ_LEN and not _st.infer_busy:
-                        seq_to_run = np.array(_st.buffer)
+
+                    elapsed_win = now - _st.buffer[0][0] if _st.buffer else 0.0
+                    ready = len(_st.buffer) >= SEQ_LEN or (
+                        len(_st.buffer) >= MIN_WINDOW_FRAMES and elapsed_win >= WINDOW_SECONDS
+                    )
+                    if ready and not _st.infer_busy:
+                        kps = [item[1] for item in _st.buffer]
+                        if len(kps) == SEQ_LEN:
+                            seq_to_run = np.array(kps, dtype=np.float32)
+                        else:
+                            idx = np.linspace(0, len(kps) - 1, SEQ_LEN, dtype=int)
+                            seq_to_run = np.array([kps[i] for i in idx], dtype=np.float32)
                         _st.infer_busy = True
 
             if seq_to_run is not None:
@@ -382,7 +396,7 @@ def process_ai_frame(frame: np.ndarray):
         else:
             with _st.lock:
                 _st.no_hand_streak += 1
-                if _st.no_hand_streak >= 8 and _st.buffer:
+                if _st.no_hand_streak >= 6 and _st.buffer:
                     _st.buffer.clear()
 
     with _st.lock:

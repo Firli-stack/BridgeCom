@@ -63,3 +63,9 @@ GEMINI.md
 SKILL.md
 .agents/
 AUDIT_PROPOSAL_VS_CODE.md
+
+# ML training caches, checkpoints, and backup files
+.keras_tmp/
+*.keras
+*.npz
+*.bak

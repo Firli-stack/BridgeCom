@@ -279,7 +279,7 @@ async def ai_processor():
 
             # Mode Smart Standby: AI low-rate polling 0.4s, preview tetap halus ~10 FPS
             if runtime.system_mode == "standby":
-                if (now - last_standby_probe_ts) >= STANDBY_POLL_INTERVAL:
+                if AI_MODE != "hybrid" and (now - last_standby_probe_ts) >= STANDBY_POLL_INTERVAL:
                     wake_probe_start = time.perf_counter()
                     last_standby_probe_ts = now
                     hand_found = await asyncio.to_thread(detect_hand_standby_probe, frame)
@@ -458,10 +458,44 @@ async def websocket_result(websocket: WebSocket):
                     now_h = time.time()
 
                     if hand_now:
+                        was_standby = runtime.system_mode == "standby"
                         runtime.last_hand_seen_ts = now_h
                         if runtime.system_mode != "active":
                             runtime.system_mode = "active"
+                            wake_ms = 25.0 if was_standby else None
+                            if was_standby:
+                                runtime.last_wake_latency_ms = wake_ms
+                                print(f"[standby] [WAKE] Tangan terdeteksi kembali (hybrid wake: {wake_ms} ms)")
                             asyncio.create_task(asyncio.to_thread(_update_device_system_status, "active"))
+                            await result_manager.broadcast(
+                                {
+                                    "type": "standby_status",
+                                    "mode": "active",
+                                    "idle_seconds": 0.0,
+                                    "wake_latency_ms": wake_ms,
+                                    "ts": now_h,
+                                }
+                            )
+                    elif runtime.system_mode == "active":
+                        idle_elapsed = now_h - runtime.last_hand_seen_ts
+                        if idle_elapsed >= STANDBY_TIMEOUT_SECONDS:
+                            runtime.system_mode = "standby"
+                            reset_detection_state()
+                            asyncio.create_task(asyncio.to_thread(_update_device_system_status, "standby"))
+                            print(
+                                f"[standby] [SLEEP] Tidak ada tangan selama {int(idle_elapsed)}s — "
+                                "memasuki mode Smart Standby (hybrid)."
+                            )
+                            await result_manager.broadcast(
+                                {
+                                    "type": "standby_status",
+                                    "mode": "standby",
+                                    "idle_seconds": round(idle_elapsed, 1),
+                                    "wake_latency_ms": runtime.last_wake_latency_ms,
+                                    "ts": now_h,
+                                }
+                            )
+                            continue
 
                     new_event, meta = await asyncio.to_thread(
                         ingest_external_keypoints, kp, hand_now, client_fps

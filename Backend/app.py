@@ -337,7 +337,7 @@ async def lifespan(app: FastAPI):
     database.ensure_schema_migrations()
     runtime.device_db_id = _ensure_default_device()
 
-    buzzer_module.buzzer.beep(reason="system_ready")
+    buzzer_module.buzzer.beep_pattern(count=2, duration_ms=120, gap_ms=100, reason="system_ready")
 
     ai_task = asyncio.create_task(ai_processor())
     app.state.ai_task = ai_task

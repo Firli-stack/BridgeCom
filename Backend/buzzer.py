@@ -172,6 +172,47 @@ class ActiveBuzzerController:
                 "last_beep_ts": self._last_beep_ts,
             }
 
+    def beep_pattern(
+        self,
+        count: int = 2,
+        duration_ms: int = 120,
+        gap_ms: int = 100,
+        reason: str = "system_ready",
+    ) -> dict:
+        """Bunyikan pola beep berulang (misal 2x beep saat sistem siap)."""
+        dur_s = self._clamp_duration(duration_ms) / 1000.0
+        gap_s = max(0.05, min(gap_ms, 500) / 1000.0)
+        pulses = max(1, min(int(count), 5))
+
+        def _worker():
+            for i in range(pulses):
+                with self._lock:
+                    if self._muted:
+                        return
+                    self._is_beeping = True
+                try:
+                    if self._hardware_mode == "simulation":
+                        print(
+                            f"[buzzer] [SIM] BEEP #{i + 1}/{pulses} GPIO {self.gpio_pin} "
+                            f"selama {int(dur_s * 1000)}ms (alasan: {reason})"
+                        )
+                    else:
+                        self._set_pin(True)
+                    time.sleep(dur_s)
+                finally:
+                    try:
+                        self._set_pin(False)
+                    except Exception:
+                        pass
+                    with self._lock:
+                        self._is_beeping = False
+                        self._last_beep_ts = time.time()
+                if i < pulses - 1:
+                    time.sleep(gap_s)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"triggered": True, "count": pulses, "reason": reason}
+
     def cleanup(self):
         """Pastikan pin GPIO kembali LOW dan dibersihkan saat backend berhenti."""
         try:

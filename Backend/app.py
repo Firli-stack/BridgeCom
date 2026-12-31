@@ -148,11 +148,12 @@ async def ai_processor():
     last_camera_error_broadcast = 0.0
     last_hand_status: Optional[bool] = None
     last_low_conf_broadcast = 0.0
+    low_conf_streak = 0
     last_standby_probe_ts = 0.0
     ai_worker_task: Optional[asyncio.Task] = None
 
     async def _run_ai_step(ai_frame):
-        nonlocal last_hand_status, last_low_conf_broadcast
+        nonlocal last_hand_status, last_low_conf_broadcast, low_conf_streak
         try:
             new_event, meta = await asyncio.to_thread(process_ai_frame, ai_frame)
             now_ai = time.time()
@@ -194,6 +195,7 @@ async def ai_processor():
                 )
 
             if new_event:
+                low_conf_streak = 0
                 gloss = new_event["gloss"]
                 conf = float(new_event["confidence"])
 
@@ -210,16 +212,19 @@ async def ai_processor():
                         "buzzer": beep_result,
                     }
                 )
-            elif meta.get("low_confidence") and (now_ai - last_low_conf_broadcast >= 2.5):
-                last_low_conf_broadcast = now_ai
-                await result_manager.broadcast(
-                    {
-                        "type": "warning",
-                        "code": "low_confidence",
-                        "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
-                        "ts": now_ai,
-                    }
-                )
+            elif meta.get("low_confidence"):
+                low_conf_streak += 1
+                if low_conf_streak >= 3 and (now_ai - last_low_conf_broadcast >= 7.0):
+                    low_conf_streak = 0
+                    last_low_conf_broadcast = now_ai
+                    await result_manager.broadcast(
+                        {
+                            "type": "warning",
+                            "code": "low_confidence",
+                            "message": "Gestur belum terbaca jelas — coba peragakan ulang atau cek Panduan Gestur.",
+                            "ts": now_ai,
+                        }
+                    )
         except Exception as e:
             print(f"[ai_worker] [ERROR] Gagal memproses frame AI: {e}")
         finally:
@@ -420,13 +425,15 @@ async def websocket_video(websocket: WebSocket):
 
 @app.websocket("/ws/result")
 async def websocket_result(websocket: WebSocket):
-    await result_manager.connect(websocket)
+    role = await result_manager.connect(websocket)
     last_hybrid_low_conf = 0.0
+    hybrid_low_conf_streak = 0
     try:
         await websocket.send_json(
             {
                 "type": "connected",
                 "status": "ready",
+                "role": role,
                 "mode": runtime.system_mode,
                 "ai_mode": AI_MODE,
                 "buzzer": buzzer_module.buzzer.get_config(),
@@ -439,7 +446,7 @@ async def websocket_result(websocket: WebSocket):
                 await websocket.send_json({"type": "pong", "ts": time.time()})
                 continue
 
-            if AI_MODE == "hybrid":
+            if AI_MODE == "hybrid" and await result_manager.is_host(websocket):
                 try:
                     msg = json.loads(data)
                 except Exception:
@@ -460,6 +467,7 @@ async def websocket_result(websocket: WebSocket):
                         ingest_external_keypoints, kp, hand_now, client_fps
                     )
                     if new_event:
+                        hybrid_low_conf_streak = 0
                         gloss = new_event["gloss"]
                         conf = float(new_event["confidence"])
                         beep_result = buzzer_module.buzzer.beep(reason=f"gesture:{gloss}")
@@ -474,20 +482,28 @@ async def websocket_result(websocket: WebSocket):
                                 "buzzer": beep_result,
                             }
                         )
-                    elif meta.get("low_confidence") and (now_h - last_hybrid_low_conf >= 2.5):
-                        last_hybrid_low_conf = now_h
-                        await result_manager.broadcast(
-                            {
-                                "type": "warning",
-                                "code": "low_confidence",
-                                "message": "Gestur tidak dikenali, silakan ulangi peragaan tangan.",
-                                "ts": now_h,
-                            }
-                        )
+                    elif meta.get("low_confidence"):
+                        hybrid_low_conf_streak += 1
+                        if hybrid_low_conf_streak >= 3 and (now_h - last_hybrid_low_conf >= 7.0):
+                            hybrid_low_conf_streak = 0
+                            last_hybrid_low_conf = now_h
+                            await result_manager.broadcast(
+                                {
+                                    "type": "warning",
+                                    "code": "low_confidence",
+                                    "message": "Gestur belum terbaca jelas — coba peragakan ulang atau cek Panduan Gestur.",
+                                    "ts": now_h,
+                                }
+                            )
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
     finally:
-        await result_manager.disconnect(websocket)
+        promoted = await result_manager.disconnect(websocket)
+        if promoted is not None:
+            try:
+                await promoted.send_json({"type": "role_changed", "role": "host", "ts": time.time()})
+            except Exception:
+                pass
 
 
 @app.get("/")

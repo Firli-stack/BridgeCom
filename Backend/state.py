@@ -24,20 +24,34 @@ DEVICE_NAME = os.getenv("DEVICE_NAME", "Raspberry Pi 4 Edge Gateway")
 
 
 class ResultConnectionManager:
-    """Mengelola koneksi /ws/result agar seluruh klien menerima event secara paralel."""
+    """Mengelola koneksi /ws/result, broadcast paralel, dan peran Auto-Host vs Viewer."""
 
     def __init__(self):
         self._connections: set[WebSocket] = set()
+        self._host_ws: Optional[WebSocket] = None
         self._lock = asyncio.Lock()
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket) -> str:
         await websocket.accept()
         async with self._lock:
             self._connections.add(websocket)
+            if self._host_ws is None:
+                self._host_ws = websocket
+                return "host"
+            return "viewer"
 
-    async def disconnect(self, websocket: WebSocket):
+    async def disconnect(self, websocket: WebSocket) -> Optional[WebSocket]:
+        promoted: Optional[WebSocket] = None
         async with self._lock:
             self._connections.discard(websocket)
+            if self._host_ws is websocket:
+                self._host_ws = next(iter(self._connections), None)
+                promoted = self._host_ws
+        return promoted
+
+    async def is_host(self, websocket: WebSocket) -> bool:
+        async with self._lock:
+            return self._host_ws is websocket
 
     async def broadcast(self, payload: dict):
         async with self._lock:

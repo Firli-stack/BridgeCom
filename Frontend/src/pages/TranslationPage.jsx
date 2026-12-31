@@ -411,14 +411,79 @@ export function TranslationPage({ onBack }) {
 
   return (
     <KioskLayout>
-      <header className="min-h-12 py-2 bg-slate-900 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2 px-4 shrink-0">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-base sm:text-lg font-bold text-blue-400">
-            BRIDGECOM - Translation Mode
-          </h1>
+      <header className="bg-slate-900 border-b border-slate-700 px-3 sm:px-4 py-2.5 shrink-0 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              title="Kembali ke Beranda"
+              aria-label="Kembali ke Beranda"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-600 transition-colors shrink-0"
+            >
+              <ArrowLeftIcon size={16} />
+            </button>
+            <h1 className="text-sm sm:text-base font-bold text-[#00BFFF] truncate">
+              BRIDGECOM
+              <span className="hidden sm:inline text-slate-400 font-medium">
+                {" "}
+                &bull; Translation Mode
+              </span>
+            </h1>
+          </div>
 
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={buzzerSaving || buzzerConfig.locked_by_admin}
+              onClick={handleToggleBuzzerMute}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg border transition-colors ${
+                buzzerConfig.locked_by_admin
+                  ? "bg-slate-800 text-slate-400 border-slate-700 cursor-not-allowed"
+                  : buzzerConfig.muted
+                  ? "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
+                  : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
+              }`}
+              title={
+                buzzerConfig.locked_by_admin
+                  ? "Kontrol buzzer sedang dikunci oleh Admin"
+                  : `Active Buzzer GPIO ${buzzerConfig.gpio_pin} (${buzzerConfig.duration_ms}ms)`
+              }
+            >
+              {buzzerConfig.locked_by_admin ? (
+                <>
+                  <LockIcon size={14} />
+                  <span className="hidden sm:inline">
+                    {buzzerConfig.muted ? "Mute" : "Buzzer"} (Admin)
+                  </span>
+                </>
+              ) : buzzerConfig.muted ? (
+                <>
+                  <VolumeOffIcon size={14} />
+                  <span>Mute</span>
+                </>
+              ) : (
+                <>
+                  <VolumeOnIcon size={14} />
+                  <span>Buzzer</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenGuide}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#005DFF] hover:bg-[#38B6FF] border border-[#38B6FF]/50 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <BookIcon size={14} />
+              <span>Panduan</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
           <span
-            className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${wsBadge.cls}`}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${wsBadge.cls}`}
           >
             <span className={`w-2 h-2 rounded-full ${wsBadge.dot}`} />
             {wsBadge.text}
@@ -426,7 +491,7 @@ export function TranslationPage({ onBack }) {
 
           {cameraOn && (
             <span
-              className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
                 systemMode === "standby"
                   ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
                   : "bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
@@ -437,62 +502,6 @@ export function TranslationPage({ onBack }) {
                 : `Mode Aktif${lastWakeMs ? ` • Wake ${lastWakeMs}ms` : ""}`}
             </span>
           )}
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            disabled={buzzerSaving || buzzerConfig.locked_by_admin}
-            onClick={handleToggleBuzzerMute}
-            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
-              buzzerConfig.locked_by_admin
-                ? "bg-slate-800 text-slate-400 border-slate-700 cursor-not-allowed"
-                : buzzerConfig.muted
-                ? "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
-                : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30"
-            }`}
-            title={
-              buzzerConfig.locked_by_admin
-                ? "Kontrol buzzer sedang dikunci oleh Admin"
-                : `Active Buzzer GPIO ${buzzerConfig.gpio_pin} (${buzzerConfig.duration_ms}ms)`
-            }
-          >
-            {buzzerConfig.locked_by_admin ? (
-              <>
-                <LockIcon size={14} />
-                <span>
-                  {buzzerConfig.muted ? "Buzzer Mute" : "Buzzer Aktif"} (Dikunci Admin)
-                </span>
-              </>
-            ) : buzzerConfig.muted ? (
-              <>
-                <VolumeOffIcon size={14} />
-                <span>Buzzer Mute</span>
-              </>
-            ) : (
-              <>
-                <VolumeOnIcon size={14} />
-                <span>Buzzer Aktif</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenGuide}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-200 hover:text-white bg-blue-600/30 hover:bg-blue-600/50 border border-blue-400/40 px-3 py-1.5 rounded-lg transition-colors"
-          >
-            <BookIcon size={14} />
-            <span>Panduan Gestur</span>
-          </button>
-
-          <button
-            onClick={onBack}
-            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors px-2 py-1"
-          >
-            <ArrowLeftIcon size={14} />
-            <span>Kembali ke Beranda</span>
-          </button>
         </div>
       </header>
 

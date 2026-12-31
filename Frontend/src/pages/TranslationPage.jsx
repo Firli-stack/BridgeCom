@@ -44,6 +44,7 @@ export function TranslationPage({ onBack }) {
   const [cameraOn, setCameraOn] = useState(false);
   const [isCameraLoading, setIsCameraLoading] = useState(false);
   const [wsStatus, setWsStatus] = useState("disconnected");
+  const [sessionRole, setSessionRole] = useState("host");
   const [systemMode, setSystemMode] = useState("idle");
   const [lastWakeMs, setLastWakeMs] = useState(null);
 
@@ -75,6 +76,7 @@ export function TranslationPage({ onBack }) {
   const wsResultRef = useRef(null);
   const hybridModeRef = useRef(false);
   const hybridReadyRef = useRef(false);
+  const roleRef = useRef("host");
   const busyFrameRef = useRef(false);
   const fpsCounterRef = useRef({ count: 0, lastTs: 0, current: 0 });
   const reconnectTimerRef = useRef(null);
@@ -206,7 +208,7 @@ export function TranslationPage({ onBack }) {
               const ctx = canvas.getContext("2d");
               if (ctx) {
                 ctx.drawImage(img, 0, 0);
-                if (hybridModeRef.current && hybridReadyRef.current) {
+                if (hybridModeRef.current && hybridReadyRef.current && roleRef.current === "host") {
                   const { poseResult, handResult, handDetected: hasHand, kp } =
                     runHybridDetection(canvas);
                   drawLandmarksOnCanvas(ctx, canvas.width, canvas.height, poseResult, handResult);
@@ -271,8 +273,28 @@ export function TranslationPage({ onBack }) {
           if (data.type === "connected") {
             if (data.mode) setSystemMode(data.mode);
             if (data.buzzer) setBuzzerConfig(data.buzzer);
+            if (data.role) {
+              roleRef.current = data.role;
+              setSessionRole(data.role);
+            }
             if (data.ai_mode === "hybrid") {
               hybridModeRef.current = true;
+              if (data.role !== "viewer") {
+                initHybridMediaPipe()
+                  .then(() => {
+                    hybridReadyRef.current = true;
+                  })
+                  .catch((err) => {
+                    console.error("Gagal memuat MediaPipe WebGL:", err);
+                  });
+              }
+            }
+            return;
+          }
+          if (data.type === "role_changed" && data.role) {
+            roleRef.current = data.role;
+            setSessionRole(data.role);
+            if (data.role === "host" && hybridModeRef.current && !hybridReadyRef.current) {
               initHybridMediaPipe()
                 .then(() => {
                   hybridReadyRef.current = true;
@@ -487,23 +509,40 @@ export function TranslationPage({ onBack }) {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <span className="text-xs text-slate-400">
-                {cameraOn ? "Kamera Aktif" : "Kamera Nonaktif"}
-              </span>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={cameraOn}
-                  onChange={handleToggleCamera}
-                />
-                <div className="w-14 h-7 bg-slate-600 rounded-full peer peer-checked:bg-green-500 transition-all duration-300" />
-                <div
-                  className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ${
-                    cameraOn ? "translate-x-7" : ""
+              {cameraOn && (
+                <span
+                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
+                    sessionRole === "host"
+                      ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/40"
+                      : "bg-indigo-500/15 text-indigo-300 border-indigo-500/40"
                   }`}
-                />
-              </label>
+                >
+                  {sessionRole === "host" ? "Penyaji (Host)" : "Mode Penonton"}
+                </span>
+              )}
+              <span className="text-xs text-slate-400">
+                {cameraOn
+                  ? sessionRole === "viewer"
+                    ? "Menonton Sesi"
+                    : "Kamera Aktif"
+                  : "Kamera Nonaktif"}
+              </span>
+              {!(cameraOn && sessionRole === "viewer") && (
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={cameraOn}
+                    onChange={handleToggleCamera}
+                  />
+                  <div className="w-14 h-7 bg-slate-600 rounded-full peer peer-checked:bg-green-500 transition-all duration-300" />
+                  <div
+                    className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ${
+                      cameraOn ? "translate-x-7" : ""
+                    }`}
+                  />
+                </label>
+              )}
             </div>
           </div>
 
@@ -531,13 +570,6 @@ export function TranslationPage({ onBack }) {
                     Arahkan tangan ke kamera untuk aktif kembali.
                   </p>
                 </div>
-              </div>
-            )}
-
-            {warningMsg && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 bg-amber-500/95 text-slate-950 text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-lg">
-                <AlertIcon size={15} />
-                <span>{warningMsg}</span>
               </div>
             )}
 
@@ -671,6 +703,25 @@ export function TranslationPage({ onBack }) {
                     style={{ width: `${Math.min(100, confidence)}%` }}
                   />
                 </div>
+              )}
+
+              {cameraOn && (
+                <p
+                  className={`text-xs mt-2.5 flex items-center justify-center gap-1.5 ${
+                    warningMsg ? "text-amber-300" : "text-slate-400"
+                  }`}
+                >
+                  {warningMsg ? (
+                    <>
+                      <AlertIcon size={13} />
+                      <span>{warningMsg}</span>
+                    </>
+                  ) : currentWord !== "..." ? (
+                    <span>Siap menerima gestur berikutnya...</span>
+                  ) : (
+                    <span>Arahkan tangan di depan kamera untuk menerjemahkan.</span>
+                  )}
+                </p>
               )}
             </div>
 

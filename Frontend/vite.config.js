@@ -8,6 +8,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    allowedHosts: true,
     watch: {
       usePolling: true, // Memastikan Hot-Reload deteksi Ctrl+S di Windows-Docker secara instan
     },
@@ -33,5 +34,10 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
+  },
+
+  preview: {
+    host: '0.0.0.0',
+    allowedHosts: true,
   },
 })

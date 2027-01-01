@@ -6,6 +6,8 @@ import {
   DashboardIcon,
   DownloadIcon,
   EditIcon,
+  EyeIcon,
+  EyeOffIcon,
   HandIcon,
   LockIcon,
   LogoutIcon,
@@ -92,6 +94,9 @@ export function Admindashboard({ onLogout }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordError, setPasswordError] = useState("");
   const [passwordSuccess, setPasswordSuccess] = useState("");
   const [passwordLoading, setPasswordLoading] = useState(false);
@@ -1034,36 +1039,69 @@ export function Admindashboard({ onLogout }) {
 
             <div className="form-group">
               <label>Password Saat Ini</label>
-              <input
-                type="password"
-                placeholder="Masukkan password saat ini"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                disabled={passwordLoading}
-              />
+              <div className="password-input-wrapper">
+                <input
+                  type={showCurrentPassword ? "text" : "password"}
+                  placeholder="Masukkan password saat ini"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  disabled={passwordLoading}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowCurrentPassword((prev) => !prev)}
+                  aria-label={showCurrentPassword ? "Sembunyikan password saat ini" : "Tampilkan password saat ini"}
+                  tabIndex={-1}
+                >
+                  {showCurrentPassword ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
             </div>
 
             <div className="form-group">
               <label>Password Baru</label>
-              <input
-                type="password"
-                placeholder="Minimal 6 karakter"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                disabled={passwordLoading}
-              />
+              <div className="password-input-wrapper">
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  placeholder="Minimal 6 karakter"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  disabled={passwordLoading}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-label={showNewPassword ? "Sembunyikan password baru" : "Tampilkan password baru"}
+                  tabIndex={-1}
+                >
+                  {showNewPassword ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
             </div>
 
             <div className="form-group">
               <label>Konfirmasi Password Baru</label>
-              <input
-                type="password"
-                placeholder="Ulangi password baru"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleChangePassword()}
-                disabled={passwordLoading}
-              />
+              <div className="password-input-wrapper">
+                <input
+                  type={showConfirmPassword ? "text" : "password"}
+                  placeholder="Ulangi password baru"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleChangePassword()}
+                  disabled={passwordLoading}
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-label={showConfirmPassword ? "Sembunyikan konfirmasi password" : "Tampilkan konfirmasi password"}
+                  tabIndex={-1}
+                >
+                  {showConfirmPassword ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
             </div>
 
             <div className="modal-actions">

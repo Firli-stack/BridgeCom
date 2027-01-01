@@ -916,15 +916,54 @@
         }
 
         .form-group input[type="text"],
+        .form-group input[type="password"],
         .form-group input[type="file"] {
           width: 100%;
-          border: 1px solid rgba(0,0,0,.2);
-          border-radius: 7px;
-          padding: 10px;
+          border: 1px solid #CBD5E1;
+          border-radius: 8px;
+          padding: 10px 12px;
           font-family: inherit;
-          font-size: 12px;
-          color: #000;
-          background: #fff;
+          font-size: 13px;
+          color: #0F172A;
+          background: #FFFFFF;
+        }
+
+        .form-group input::placeholder {
+          color: #94A3B8;
+        }
+
+        .password-input-wrapper {
+          position: relative;
+          display: flex;
+          align-items: center;
+        }
+
+        .password-input-wrapper input {
+          padding-right: 40px;
+        }
+
+        .password-input-wrapper input::-ms-reveal,
+        .password-input-wrapper input::-ms-clear {
+          display: none;
+        }
+
+        .password-toggle-btn {
+          position: absolute;
+          right: 10px;
+          border: none;
+          background: transparent;
+          color: #64748B;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          padding: 4px;
+          border-radius: 6px;
+          transition: color 0.15s ease;
+        }
+
+        .password-toggle-btn:hover {
+          color: #005DFF;
         }
 
         .form-group input:focus {

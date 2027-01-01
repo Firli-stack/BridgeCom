@@ -129,13 +129,13 @@ BridgeCom/
 cp .env.example .env
 # Pastikan AI_MODE=hybrid, CAMERA_SOURCE=0, BUZZER_GPIO_PIN=18
 
-docker compose -f docker-compose.rpi.yml up --build -d
-docker compose -f docker-compose.rpi.yml exec backend python create_admin.py
+docker compose -f docker-compose.yml -f docker-compose.rpi.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.rpi.yml exec backend python create_admin.py
 ```
 
 Sistem otomatis menyala kembali setiap kali Raspberry Pi diberi daya (`restart: unless-stopped` + `systemctl enable docker`), ditandai dengan **2 kali bunyi beep** dari Active Buzzer, dan dapat diakses dari perangkat lain di jaringan lokal melalui:
 - Aplikasi Web: `http://bcom.local` (atau `http://<IP-RASPBERRY-PI>`)
-- Dokumentasi API: `http://bcom.local/api/docs`
+- Dokumentasi API: `http://bcom.local:8000/docs`
 
 ### 2. Pengembangan Lokal (Windows / Laptop)
 
